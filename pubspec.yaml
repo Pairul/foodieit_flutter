@@ -9,6 +9,9 @@ dependencies:
   flutter:
     sdk: flutter
   shared_preferences: ^2.2.3
+  # Live rider tracking.
+  google_maps_flutter: ^2.15.0
+  geolocator: ^14.0.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

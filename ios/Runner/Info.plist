@@ -26,6 +26,9 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Rider live GPS (geolocator). The customer app never requests location. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Foodieit uses your location while you are delivering an order so the customer can see your progress.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
