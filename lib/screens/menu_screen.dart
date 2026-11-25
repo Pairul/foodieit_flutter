@@ -128,10 +128,17 @@ class _MenuScreenState extends State<MenuScreen> {
             ),
           ),
           // Content
-          SliverToBoxAdapter(
-            child: PageBody(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, admin || !isCustomer ? 16 : 100),
-              children: [
+          //
+          // NOTE: this must be a SLIVER, not `SliverToBoxAdapter(child: PageBody(...))`.
+          // PageBody wraps an unbounded ListView, and a ListView inside a
+          // SliverToBoxAdapter has no bounded height — that throws
+          // "Vertical viewport was given unbounded height" and blanks the
+          // whole screen. SliverPadding + SliverList keeps the list in sliver
+          // space, matching the SliverAppBar above it.
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, admin || !isCustomer ? 16 : 100),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
                 // Restaurant info card
                 BrandedCard(
                   padding: const EdgeInsets.all(16),
@@ -204,7 +211,7 @@ class _MenuScreenState extends State<MenuScreen> {
                   ),
                   const SizedBox(height: 10),
                 ],
-              ],
+              ]),
             ),
           ),
         ],
@@ -292,7 +299,13 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 
   void _showReplaceDialog(AppStore s, FoodItem f, Restaurant r) {
-    final cart = s.cart!;
+    // Re-read the cart: it can be cleared (sign-out, another tab) between the
+    // tap that opened this dialog and the dialog itself.
+    final cart = s.cart;
+    if (cart == null) {
+      showFeedback(context, 'Please sign in as a customer to add items.', isError: true);
+      return;
+    }
     final currentRestaurant = cart.restaurantName ?? 'another restaurant';
     showDialog<void>(
       context: context,

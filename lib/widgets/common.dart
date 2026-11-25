@@ -623,7 +623,20 @@ class InfoRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
-  const InfoRow({super.key, required this.icon, required this.label, required this.value});
+
+  /// How many lines the value may wrap to before ellipsing.
+  ///
+  /// Defaults to 2: a single long value (a full address) is allowed to wrap,
+  /// but never enough to hide the rows below it.
+  final int maxLines;
+
+  const InfoRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.maxLines = 2,
+  });
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -633,8 +646,20 @@ class InfoRow extends StatelessWidget {
             Icon(icon, size: 18, color: FoodieitTheme.textSecondary),
             const SizedBox(width: 10),
             Text(label, style: Theme.of(context).textTheme.bodySmall),
-            const Spacer(),
-            Text(value, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 12),
+            // Expanded + right alignment: long values wrap instead of
+            // overflowing the row on narrow screens.
+            Expanded(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ),
           ],
         ),
       );
@@ -649,42 +674,56 @@ class PromoBanner extends StatelessWidget {
   final String subtitle;
   final Color? color;
   final IconData icon;
+
+  /// Finite width for the banner.
+  ///
+  /// Required when this widget is placed inside a horizontally scrolling list
+  /// (e.g. `ListView(scrollDirection: Axis.horizontal)`), because such a list
+  /// gives its children `BoxConstraints(w=Infinity)`. A `double.infinity`
+  /// width there throws "BoxConstraints forces an infinite width".
+  /// Left null, the banner takes whatever width its parent offers, which is
+  /// correct for a vertical list.
+  final double? width;
+
   const PromoBanner({
     super.key,
     required this.title,
     required this.subtitle,
     this.color,
     this.icon = Icons.local_offer,
+    this.width,
   });
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [(color ?? FoodieitTheme.primary), (color ?? FoodieitTheme.primaryDark)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(FoodieitTheme.radiusLg),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
-                  const SizedBox(height: 4),
-                  Text(subtitle, style: const TextStyle(fontSize: 13, color: Colors.white70)),
-                ],
-              ),
+  Widget build(BuildContext context) => SizedBox(
+        width: width,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [(color ?? FoodieitTheme.primary), (color ?? FoodieitTheme.primaryDark)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            Icon(icon, size: 48, color: Colors.white.withValues(alpha: 0.5)),
-          ],
+            borderRadius: BorderRadius.circular(FoodieitTheme.radiusLg),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                    const SizedBox(height: 4),
+                    Text(subtitle, style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                  ],
+                ),
+              ),
+              Icon(icon, size: 48, color: Colors.white.withValues(alpha: 0.5)),
+            ],
+          ),
         ),
       );
 }

@@ -1,15 +1,19 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../models/entities.dart';
 import '../services/app_scope.dart';
 import '../services/app_store.dart';
+import '../services/rider_gps_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'tracking_map.dart';
 
-/// Customer order tracking screen showing rider position on a stylised map.
+/// Customer order tracking screen showing the rider approaching on Google Maps.
 ///
-/// Uses a custom-painted map (not Google Maps SDK) to avoid requiring API keys
-/// for the demo. In production, replace _TrackingMapView with GoogleMap widget.
+/// The map is [RiderTrackingMap]; everything around it (ETA card, LIVE/STALE
+/// badge, stale warning, "rider is nearby" banner) works with or without the
+/// map, so the screen degrades gracefully when no API key is configured.
 class CustomerTrackingScreen extends StatefulWidget {
   final String orderId;
   const CustomerTrackingScreen({super.key, required this.orderId});
@@ -19,12 +23,25 @@ class CustomerTrackingScreen extends StatefulWidget {
 
 class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
   Timer? _refreshTimer;
-  Timer? _simTimer;
+
+  /// Auto-follow the rider until the customer drags the map.
+  bool _following = true;
+
+  /// Bumped by the recenter button; tells the map to re-frame all points.
+  int _recenterTick = 0;
+
+  /// Fires the "rider is nearby" banner at most once per approach.
+  final NearbyLatch _nearby = NearbyLatch();
+
+  /// Set once a fix has been received, so "no rider yet" and "rider hasn't
+  /// reported yet" can be told apart, and so a fix that is *already* inside
+  /// 300 m on open does not trigger the banner.
+  bool _sawFix = false;
 
   @override
   void initState() {
     super.initState();
-    // Refresh every 3 seconds to pick up new location updates
+    // Refresh every 3 seconds to pick up new location updates.
     _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (mounted) setState(() {});
     });
@@ -33,8 +50,37 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
-    _simTimer?.cancel();
     super.dispose();
+  }
+
+  void _recenter() {
+    setState(() {
+      _following = true;
+      _recenterTick++;
+    });
+  }
+
+  /// One-shot snackbar. Post-frame so it never runs during build.
+  void _announceNearby() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: FoodieitTheme.success,
+          content: Row(
+            children: [
+              Icon(Icons.directions_bike, color: Colors.white, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text('Your rider is nearby — please be ready at the door.',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ));
+    });
   }
 
   @override
@@ -42,7 +88,7 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
     final store = AppScope.of(context);
     final order = store.order(widget.orderId);
 
-    // Permission check: only the order owner can track
+    // Permission check: only the order owner can track.
     final user = store.current!;
     if (order.customerId != user.id) {
       return Scaffold(
@@ -51,7 +97,7 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
       );
     }
 
-    // Stop tracking if order is delivered or cancelled
+    // Tracking ends once the order is delivered or cancelled.
     if (!order.status.trackingVisible) {
       return Scaffold(
         appBar: AppBar(title: const Text('Tracking')),
@@ -87,17 +133,30 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
     final route = store.getRiderRouteForOrder(widget.orderId);
     final isStale = location?.isStale() ?? false;
 
-    // Calculate ETA
+    final restaurantPoint = restaurant.location ??
+        order.financials?.restaurantPoint ??
+        const GeoPoint(3.2150, 101.7300);
+    final deliveryPoint = order.deliveryPoint ??
+        order.financials?.deliveryPoint ??
+        restaurantPoint;
+
+    // One-shot "rider is nearby" banner (300 m) with hysteresis, so the 3 s
+    // refresh loop cannot repeat it.
+    final remainingKm = riderDistanceKm(location?.point, deliveryPoint);
+    final alreadySeenFix = _sawFix;
+    if (location != null) _sawFix = true;
+    final crossedIn = _nearby.update(isStale ? null : remainingKm);
+    if (crossedIn && alreadySeenFix) _announceNearby();
+
+    // ETA: ~18 km/h average rider speed.
     String etaText;
     if (location == null) {
       etaText = 'Waiting for rider location...';
     } else if (isStale) {
       etaText = 'Location update delayed';
     } else {
-      final remaining = location.point.distanceKmTo(
-          order.deliveryPoint ?? restaurant.location ?? const GeoPoint(0, 0));
-      final etaMin = (remaining / 0.3).round(); // ~18 km/h average
-      etaText = 'ETA ~${etaMin} min (${remaining.toStringAsFixed(1)} km)';
+      final etaMin = ((remainingKm ?? 0) / 0.3).round();
+      etaText = 'ETA ~$etaMin min (${(remainingKm ?? 0).toStringAsFixed(1)} km)';
     }
 
     return Scaffold(
@@ -133,18 +192,59 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
       ),
       body: Column(
         children: [
-          // Map view
+          // ── Live map ────────────────────────────────────────────────
           Expanded(
             flex: 3,
-            child: _TrackingMapView(
-              restaurantPoint: restaurant.location ?? const GeoPoint(3.2150, 101.7300),
-              deliveryPoint: order.deliveryPoint ?? const GeoPoint(3.1700, 101.6700),
-              riderPoint: location?.point,
-              route: route.map((r) => r.point).toList(),
-              isStale: isStale,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(FoodieitTheme.radiusMd)),
+                    child: RiderTrackingMap(
+                      restaurantPoint: restaurantPoint,
+                      deliveryPoint: deliveryPoint,
+                      riderPoint: location?.point,
+                      route: route.map((r) => r.point).toList(),
+                      isStale: isStale,
+                      following: _following,
+                      recenterTick: _recenterTick,
+                      onUserPanned: () {
+                        if (_following) setState(() => _following = false);
+                      },
+                    ),
+                  ),
+                ),
+
+                // Persistent banner after the rider comes within 300 m.
+                if (_nearby.fired)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    right: 8,
+                    child: _NearbyBanner(distanceKm: remainingKm, isStale: isStale),
+                  ),
+
+                // Recenter button + follow indicator.
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: FloatingActionButton.small(
+                    heroTag: 'tracking_recenter',
+                    tooltip: 'Re-centre on rider',
+                    backgroundColor:
+                        _following ? FoodieitTheme.primary : FoodieitTheme.surface,
+                    foregroundColor:
+                        _following ? Colors.white : FoodieitTheme.textPrimary,
+                    onPressed: _recenter,
+                    child: Icon(_following ? Icons.gps_fixed : Icons.gps_not_fixed),
+                  ),
+                ),
+              ],
             ),
           ),
-          // Info panel
+
+          // ── Info panel ──────────────────────────────────────────────
           Expanded(
             flex: 2,
             child: PageBody(
@@ -175,6 +275,12 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
                             Text(etaText, style: Theme.of(context).textTheme.titleMedium),
                             if (location != null)
                               Text('Last updated: ${location.timestamp.toLocal().toString().substring(11, 19)}',
+                                  style: Theme.of(context).textTheme.bodySmall),
+                            if (location == null && order.riderId == null)
+                              Text('A rider has not been assigned yet.',
+                                  style: Theme.of(context).textTheme.bodySmall),
+                            if (location == null && order.riderId != null)
+                              Text('Your rider is on the way — waiting for the first GPS update.',
                                   style: Theme.of(context).textTheme.bodySmall),
                             if (location?.simulated == true)
                               Text('SIMULATED TRACKING MODE',
@@ -241,139 +347,45 @@ class _CustomerTrackingScreenState extends State<CustomerTrackingScreen> {
   }
 }
 
-/// Stylised map view with custom painting.
-/// Shows restaurant, delivery point, rider position, and route trail.
-/// In production, replace with GoogleMap from google_maps_flutter package.
-class _TrackingMapView extends StatelessWidget {
-  final GeoPoint restaurantPoint;
-  final GeoPoint deliveryPoint;
-  final GeoPoint? riderPoint;
-  final List<GeoPoint> route;
+/// Compact banner pinned over the map once the rider is within 300 m.
+class _NearbyBanner extends StatelessWidget {
+  final double? distanceKm;
   final bool isStale;
-
-  const _TrackingMapView({
-    required this.restaurantPoint,
-    required this.deliveryPoint,
-    this.riderPoint,
-    required this.route,
-    required this.isStale,
-  });
+  const _NearbyBanner({required this.distanceKm, required this.isStale});
 
   @override
   Widget build(BuildContext context) {
+    final metres = ((distanceKm ?? 0) * 1000).round();
     return Container(
-      color: const Color(0xFFE8EAED), // map background
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: _MapPainter(
-          restaurantPoint: restaurantPoint,
-          deliveryPoint: deliveryPoint,
-          riderPoint: riderPoint,
-          route: route,
-          isStale: isStale,
-        ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: FoodieitTheme.successBg,
+        borderRadius: BorderRadius.circular(FoodieitTheme.radiusSm),
+        boxShadow: FoodieitTheme.shadowSm,
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.directions_bike, size: 18, color: FoodieitTheme.success),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Rider is nearby',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: FoodieitTheme.success)),
+                Text(
+                  isStale
+                      ? 'Last known: ${metres}m away'
+                      : 'About ${metres}m away — be ready at the door.',
+                  style: const TextStyle(fontSize: 11, color: FoodieitTheme.success),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
-}
-
-class _MapPainter extends CustomPainter {
-  final GeoPoint restaurantPoint;
-  final GeoPoint deliveryPoint;
-  final GeoPoint? riderPoint;
-  final List<GeoPoint> route;
-  final bool isStale;
-
-  _MapPainter({
-    required this.restaurantPoint,
-    required this.deliveryPoint,
-    this.riderPoint,
-    required this.route,
-    required this.isStale,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Calculate bounds from all points
-    final allPoints = [restaurantPoint, deliveryPoint, ...route, if (riderPoint != null) riderPoint!];
-    final minLat = allPoints.map((p) => p.lat).reduce((a, b) => a < b ? a : b);
-    final maxLat = allPoints.map((p) => p.lat).reduce((a, b) => a > b ? a : b);
-    final minLng = allPoints.map((p) => p.lng).reduce((a, b) => a < b ? a : b);
-    final maxLng = allPoints.map((p) => p.lng).reduce((a, b) => a > b ? a : b);
-
-    // Add padding to bounds
-    final latPad = (maxLat - minLat) * 0.2 + 0.001;
-    final lngPad = (maxLng - minLng) * 0.2 + 0.001;
-    final bMinLat = minLat - latPad, bMaxLat = maxLat + latPad;
-    final bMinLng = minLng - lngPad, bMaxLng = maxLng + lngPad;
-
-    // Project lat/lng to canvas coordinates
-    Offset project(GeoPoint p) {
-      final x = (p.lng - bMinLng) / (bMaxLng - bMinLng) * size.width;
-      final y = size.height - (p.lat - bMinLat) / (bMaxLat - bMinLat) * size.height;
-      return Offset(x, y);
-    }
-
-    // Draw grid lines (streets)
-    final gridPaint = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 2;
-    for (int i = 0; i <= 8; i++) {
-      final x = size.width * i / 8;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-      final y = size.height * i / 8;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    // Draw route trail
-    if (route.isNotEmpty) {
-      final routePaint = Paint()
-        ..color = FoodieitTheme.primary.withValues(alpha: 0.4)
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round;
-      for (int i = 0; i < route.length - 1; i++) {
-        canvas.drawLine(project(route[i]), project(route[i + 1]), routePaint);
-      }
-    }
-
-    // Draw line from restaurant to delivery (direct)
-    final linePaint = Paint()
-      ..color = FoodieitTheme.divider
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(project(restaurantPoint), project(deliveryPoint), linePaint);
-
-    // Draw restaurant marker (blue)
-    _drawMarker(canvas, project(restaurantPoint), Colors.blue, Icons.storefront);
-
-    // Draw delivery marker (green)
-    _drawMarker(canvas, project(deliveryPoint), FoodieitTheme.success, Icons.home);
-
-    // Draw rider marker (orange)
-    if (riderPoint != null) {
-      final riderColor = isStale ? FoodieitTheme.textSecondary : FoodieitTheme.primary;
-      _drawRiderMarker(canvas, project(riderPoint!), riderColor, isStale);
-    }
-  }
-
-  void _drawMarker(Canvas canvas, Offset pos, Color color, IconData icon) {
-    // Circle
-    canvas.drawCircle(pos, 14, Paint()..color = color);
-    canvas.drawCircle(pos, 14, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 3);
-  }
-
-  void _drawRiderMarker(Canvas canvas, Offset pos, Color color, bool stale) {
-    // Larger circle for rider
-    canvas.drawCircle(pos, 18, Paint()..color = color);
-    canvas.drawCircle(pos, 18, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 3);
-    // Pulse ring if not stale
-    if (!stale) {
-      canvas.drawCircle(pos, 28, Paint()..color = color.withValues(alpha: 0.2)..style = PaintingStyle.stroke..strokeWidth = 2);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MapPainter old) => true;
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -390,10 +402,138 @@ class RiderDeliveryScreen extends StatefulWidget {
 class _RiderDeliveryScreenState extends State<RiderDeliveryScreen> {
   Timer? _simTimer;
 
+  /// Real GPS broadcast for whichever order is currently picked up.
+  final RiderGpsService _gps = RiderGpsService();
+  String? _gpsOrderId;
+  GpsIssue? _gpsIssue;
+  bool _gpsStarting = false;
+
+  /// The order this screen currently broadcasts for, if any.
+  FoodOrder? _pickedUpOrder(AppStore store) {
+    final rider = store.current;
+    if (rider == null || rider.role != Role.rider) return null;
+    return store.orders
+        .where((o) =>
+            o.riderId == rider.id && shouldReportLocationFor(o.status))
+        .firstOrNull;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Re-evaluate after every store notification (pickup, delivered, cancel)
+    // and whenever the tab shell rebuilds. Post-frame: never call setState or
+    // mutate the store during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncGps();
+    });
+  }
+
   @override
   void dispose() {
     _simTimer?.cancel();
+    _gps.stop();
     super.dispose();
+  }
+
+  /// Start / stop the GPS stream so it exactly tracks the picked-up order.
+  void _syncGps() {
+    final store = AppScope.of(context);
+    final order = _pickedUpOrder(store);
+
+    if (order == null) {
+      // Delivered, cancelled, not yet picked up, or the rider signed out.
+      if (_gpsOrderId != null || _gps.isRunning || _gpsIssue != null) {
+        _gps.stop();
+        setState(() {
+          _gpsOrderId = null;
+          _gpsIssue = null;
+          _gpsStarting = false;
+        });
+      }
+      return;
+    }
+
+    // Same order and stream alive: nothing to do.
+    if (_gpsOrderId == order.id && (_gps.isRunning || _gpsStarting)) return;
+
+    // New order (first pickup, or a second delivery in one session).
+    _gps.stop();
+    _gpsOrderId = order.id;
+    _gpsIssue = null;
+    _gpsStarting = false; // a new order may start while a retry was pending
+    _startGps(store, order.id);
+  }
+
+  Future<void> _startGps(AppStore store, String orderId) async {
+    if (_gpsStarting) return;
+    setState(() {
+      _gpsStarting = true;
+      _gpsIssue = null;
+    });
+    await _gps.start(
+      onLocation: (point) {
+        // Guard: the order may have ended between fix and callback.
+        final order = store.orders.where((o) => o.id == orderId).firstOrNull;
+        if (order == null || !shouldReportLocationFor(order.status)) {
+          _stopGps();
+          return;
+        }
+        try {
+          store.updateRiderLocation(orderId, point);
+        } on StateError {
+          // No longer authorised (delivered / reassigned): stop quietly.
+          _stopGps();
+          return;
+        }
+        if (mounted) setState(() {}); // refresh "Last sent".
+      },
+      onIssue: (issue, _) {
+        if (!mounted || _gpsOrderId != orderId) return;
+        setState(() {
+          _gpsIssue = issue;
+          _gpsStarting = false;
+        });
+      },
+    );
+    if (mounted) setState(() => _gpsStarting = false);
+  }
+
+  void _stopGps() {
+    _gps.stop();
+    if (mounted && _gpsOrderId != null) setState(() => _gpsOrderId = null);
+  }
+
+  void _retryGps() {
+    final store = AppScope.of(context);
+    final order = _pickedUpOrder(store);
+    if (order == null) return;
+    _gpsIssue = null;
+    _startGps(store, order.id);
+  }
+
+  /// Simulated auto-walk: one hop per second towards the delivery point.
+  /// Kept for emulator testing; the "SIM" toggle still gates the buttons.
+  void _toggleSimulation(String? pickedUpId) {
+    if (_simTimer != null) {
+      _simTimer?.cancel();
+      _simTimer = null;
+      setState(() {});
+      return;
+    }
+    if (pickedUpId == null) return;
+    _simTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final store = AppScope.of(context);
+      final order = store.orders.where((o) => o.id == pickedUpId).firstOrNull;
+      if (order == null || !shouldReportLocationFor(order.status)) {
+        timer.cancel();
+        _simTimer = null;
+        return;
+      }
+      store.generateSimulatedLocation(pickedUpId);
+      setState(() {});
+    });
+    setState(() {});
   }
 
   @override
@@ -494,6 +634,8 @@ class _RiderDeliveryScreenState extends State<RiderDeliveryScreen> {
     final totalEarnings = completedDeliveries.fold<int>(0, (s, o) =>
         s + (o.financials?.riderPayoutCents ?? 0));
 
+    final pickedUp = _pickedUpOrder(store);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Deliveries'),
@@ -564,13 +706,27 @@ class _RiderDeliveryScreenState extends State<RiderDeliveryScreen> {
               _ActiveDeliveryCard(
                 order: o,
                 store: store,
+                gpsActive: _gpsOrderId == o.id && _gps.isRunning,
+                gpsIssue: _gpsOrderId == o.id ? _gpsIssue : null,
+                gpsStarting: _gpsStarting && _gpsOrderId == o.id,
+                simulating: _simTimer != null,
+                pickedUpOrderId: pickedUp?.id,
                 onSimulate: () {
                   if (o.status == OrderStatus.pickedUp) {
                     store.generateSimulatedLocation(o.id);
                     setState(() {});
                   }
                 },
-                onStatusChange: () => setState(() {}),
+                onToggleSimulation: () => _toggleSimulation(pickedUp?.id),
+                onRetryGps: _retryGps,
+                onStatusChange: () {
+                  // Stop the simulated walk as soon as it ends.
+                  if (o.status == OrderStatus.delivered) {
+                    _simTimer?.cancel();
+                    _simTimer = null;
+                  }
+                  setState(() {});
+                },
               ),
               const SizedBox(height: 12),
             ],
@@ -595,13 +751,31 @@ class _ActiveDeliveryCard extends StatelessWidget {
   final FoodOrder order;
   final AppStore store;
   final VoidCallback onSimulate;
+  final VoidCallback onToggleSimulation;
+  final VoidCallback onRetryGps;
   final VoidCallback onStatusChange;
+
+  /// Live GPS state for this order.
+  final bool gpsActive;
+  final bool gpsStarting;
+  final GpsIssue? gpsIssue;
+  final bool simulating;
+
+  /// The order the rider is broadcasting for (drives the SIM buttons).
+  final String? pickedUpOrderId;
 
   const _ActiveDeliveryCard({
     required this.order,
     required this.store,
     required this.onSimulate,
+    required this.onToggleSimulation,
+    required this.onRetryGps,
     required this.onStatusChange,
+    this.gpsActive = false,
+    this.gpsStarting = false,
+    this.gpsIssue,
+    this.simulating = false,
+    this.pickedUpOrderId,
   });
 
   @override
@@ -609,6 +783,7 @@ class _ActiveDeliveryCard extends StatelessWidget {
     final restaurant = store.restaurant(order.restaurantId);
     final customer = store.user(order.customerId);
     final payout = order.financials?.riderPayoutCents ?? 0;
+    final last = store.lastLocationFor(store.current!.id);
 
     return BrandedCard(
       padding: const EdgeInsets.all(16),
@@ -641,30 +816,31 @@ class _ActiveDeliveryCard extends StatelessWidget {
               label: const Text('Mark picked up'),
             ),
           if (order.status == OrderStatus.pickedUp) ...[
-            // Tracking controls
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: FoodieitTheme.infoBg,
-                borderRadius: BorderRadius.circular(FoodieitTheme.radiusSm),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.gps_fixed, size: 16, color: FoodieitTheme.info),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('GPS tracking is active. Customer can see your location.',
-                      style: TextStyle(fontSize: 12, color: FoodieitTheme.info, fontWeight: FontWeight.w600))),
-                ],
-              ),
+            // ── GPS broadcast status ─────────────────────────────────
+            _GpsStatusBox(
+              active: gpsActive,
+              starting: gpsStarting,
+              issue: gpsIssue,
+              lastSeen: last?.timestamp,
+              onRetry: onRetryGps,
             ),
             const SizedBox(height: 12),
-            if (store.simulatedTrackingEnabled)
+
+            // Simulated mode (emulator testing) — unchanged behaviour.
+            if (store.simulatedTrackingEnabled) ...[
+              OutlinedButton.icon(
+                onPressed: order.id == pickedUpOrderId ? onToggleSimulation : null,
+                icon: Icon(simulating ? Icons.pause : Icons.play_arrow),
+                label: Text(simulating ? 'Stop auto-simulation' : 'Start auto-simulation'),
+              ),
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: onSimulate,
                 icon: const Icon(Icons.my_location),
                 label: const Text('Send simulated location'),
               ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
+            ],
             FilledButton.icon(
               onPressed: () {
                 perform(context, () => store.deliveryStatus(order.id, OrderStatus.delivered));
@@ -673,6 +849,93 @@ class _ActiveDeliveryCard extends StatelessWidget {
               icon: const Icon(Icons.check_circle),
               label: const Text('Mark delivered'),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows whether the rider's real GPS is broadcasting, or why it is not.
+class _GpsStatusBox extends StatelessWidget {
+  final bool active;
+  final bool starting;
+  final GpsIssue? issue;
+  final DateTime? lastSeen;
+  final VoidCallback onRetry;
+
+  const _GpsStatusBox({
+    required this.active,
+    required this.starting,
+    required this.issue,
+    required this.lastSeen,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasIssue = issue != null;
+    final bg = hasIssue ? FoodieitTheme.warningBg : FoodieitTheme.infoBg;
+    final fg = hasIssue ? FoodieitTheme.warning : FoodieitTheme.info;
+    final icon = hasIssue
+        ? (issue == GpsIssue.serviceDisabled ? Icons.location_disabled : Icons.gps_off)
+        : Icons.gps_fixed;
+
+    final text = starting
+        ? 'Starting live GPS...'
+        : hasIssue
+            ? issue!.message
+            : 'Live GPS is on. The customer can see you move.';
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(FoodieitTheme.radiusSm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 16, color: fg),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(text,
+                    style: TextStyle(fontSize: 12, color: fg, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+          if (hasIssue) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                if (issue!.canRetry)
+                  OutlinedButton(
+                    onPressed: onRetry,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: fg,
+                      side: BorderSide(color: fg),
+                      minimumSize: const Size(0, 36),
+                    ),
+                    child: const Text('Retry GPS'),
+                  ),
+                if (issue!.canRetry) const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    issue == GpsIssue.permissionDeniedForever
+                        ? 'Settings › Apps › Foodieit › Permissions › Location'
+                        : 'Or keep testing with simulated mode (SIM).',
+                    style: TextStyle(fontSize: 11, color: fg),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (!starting && active && lastSeen != null) ...[
+            const SizedBox(height: 4),
+            Text('Last sent: ${lastSeen!.toLocal().toString().substring(11, 19)}',
+                style: TextStyle(fontSize: 11, color: fg)),
           ],
         ],
       ),

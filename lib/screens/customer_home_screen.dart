@@ -12,6 +12,10 @@ class CustomerHomeScreen extends StatefulWidget {
   State<CustomerHomeScreen> createState() => _CustomerHomeScreenState();
 }
 
+/// Width of one promo banner in the horizontal carousel. Must be finite —
+/// a horizontally scrolling `ListView` gives its children `w=Infinity`.
+const double _promoBannerWidth = 300;
+
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   String search = '';
   String selectedCategory = 'all';
@@ -83,25 +87,31 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         const SizedBox(height: 20),
 
         // ── Promo banners ──
+        // Banners live in a HORIZONTAL ListView, which hands each child
+        // BoxConstraints(w=Infinity). PromoBanner therefore needs a finite
+        // explicit width here, or layout throws "infinite width".
         SizedBox(
           height: 170,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            children: [
-              const PromoBanner(
+            children: const [
+              PromoBanner(
+                width: _promoBannerWidth,
                 title: 'Free delivery',
                 subtitle: 'On your first 3 orders this week',
                 icon: Icons.delivery_dining,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               PromoBanner(
+                width: _promoBannerWidth,
                 title: '20% OFF',
                 subtitle: 'Malaysian favourites at Selera Kampung',
                 color: FoodieitTheme.info,
                 icon: Icons.local_fire_department,
               ),
-              const SizedBox(width: 12),
-              const PromoBanner(
+              SizedBox(width: 12),
+              PromoBanner(
+                width: _promoBannerWidth,
                 title: 'Healthy picks',
                 subtitle: 'Fresh bowls from RM13.90',
                 icon: Icons.eco,

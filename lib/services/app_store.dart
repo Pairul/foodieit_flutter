@@ -309,6 +309,16 @@ class AppStore extends ChangeNotifier {
   /// The restaurant ID currently locked into the cart, or null.
   String? get cartRestaurantId => cart?.restaurantId;
 
+  /// The signed-in customer's cart, or a friendly [StateError] if there is
+  /// none. Never returns null, so callers can use it without a `!`.
+  Cart _requireCart() {
+    final c = cart;
+    if (c == null) {
+      throw StateError('Your cart is unavailable. Please sign in as a customer.');
+    }
+    return c;
+  }
+
   /// Add a food item to the cart. If a different restaurant is in the cart,
   /// this throws with a message telling the caller to ask the user to replace.
   /// Prevents duplicate additions during pending operations via [_cartOperationInProgress].
@@ -323,9 +333,14 @@ class AppStore extends ChangeNotifier {
     final r = restaurant(f.restaurantId);
     _check(r.active, '${r.name} is currently inactive.');
 
-    final c = cart!;
+    final c = _requireCart();
     if (!c.canAddFromRestaurant(f.restaurantId)) {
-      throw StateError('CART_MISMATCH:Your cart has items from ${c.restaurantName ?? restaurant(c.restaurantId!).name}. '
+      // Resolve the current cart's restaurant name without asserting on a
+      // possibly-null restaurantId.
+      final currentId = c.restaurantId;
+      final currentName = c.restaurantName ??
+          (currentId == null ? 'another restaurant' : _restaurantNameOr(currentId));
+      throw StateError('CART_MISMATCH:Your cart has items from $currentName. '
           'Replace it with items from ${r.name}?');
     }
 
@@ -336,13 +351,22 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Name for a restaurant id, falling back to a friendly label if the
+  /// restaurant no longer exists instead of throwing.
+  String _restaurantNameOr(String restaurantId) {
+    for (final r in _restaurants) {
+      if (r.id == restaurantId) return r.name;
+    }
+    return 'another restaurant';
+  }
+
   /// Replace the current cart with items from a new restaurant.
   void replaceCartWithRestaurant(String restaurantId) {
     final u = _actor();
     _check(u.role == Role.customer, 'Only customers can modify the cart.');
     final r = restaurant(restaurantId);
     _check(r.active, '${r.name} is currently inactive.');
-    final c = cart!;
+    final c = _requireCart();
     c.clear();
     c.restaurantId = r.id;
     c.restaurantName = r.name;
@@ -354,7 +378,7 @@ class AppStore extends ChangeNotifier {
   void setCartQuantity(String foodId, int qty) {
     final u = _actor();
     _check(u.role == Role.customer, 'Only customers can modify the cart.');
-    final c = cart!;
+    final c = _requireCart();
     if (c.find(foodId) == null && qty > 0) {
       // Adding a new item through the quantity stepper
       final f = food(foodId);
@@ -379,7 +403,7 @@ class AppStore extends ChangeNotifier {
   void removeFromCart(String foodId) {
     final u = _actor();
     _check(u.role == Role.customer, 'Only customers can modify the cart.');
-    final c = cart!;
+    final c = _requireCart();
     c.remove(foodId);
     if (c.items.isEmpty) {
       c.restaurantId = null;
@@ -393,7 +417,7 @@ class AppStore extends ChangeNotifier {
   void clearCart() {
     final u = _actor();
     _check(u.role == Role.customer, 'Only customers can modify the cart.');
-    cart!.clearItems();
+    _requireCart().clearItems();
     _persistCart();
     notifyListeners();
   }
@@ -790,7 +814,12 @@ class AppStore extends ChangeNotifier {
 
   /// Rider reports a location update during an active delivery.
   /// Only the assigned rider can update their location.
-  void updateRiderLocation(String orderId, GeoPoint point, {bool simulated = false}) {
+  ///
+  /// [timestamp] is for tests only: staleness is computed from the wall clock,
+  /// so a test needs to be able to backdate a record instead of waiting out
+  /// the real 60 s stale window. Production callers never pass it.
+  void updateRiderLocation(String orderId, GeoPoint point,
+      {bool simulated = false, DateTime? timestamp}) {
     final u = _actor();
     final o = order(orderId);
     _check(u.role == Role.rider && o.riderId == u.id,
@@ -800,7 +829,7 @@ class AppStore extends ChangeNotifier {
 
     final record = LocationRecord(
       point: point,
-      timestamp: DateTime.now(),
+      timestamp: timestamp ?? DateTime.now(),
       simulated: simulated || simulatedTrackingEnabled,
     );
     _riderLocations.putIfAbsent(u.id, () => []).add(record);

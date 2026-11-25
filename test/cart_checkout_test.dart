@@ -21,6 +21,26 @@ void main() {
     store.login('customer@example.com', 'Customer123!');
   });
 
+  /// Run an admin-only mutation (e.g. `setRestaurantActive`,
+  /// `setFoodAvailable`) and then restore the customer session.
+  ///
+  /// Those mutators are guarded by `_admin()`, which throws
+  /// `Bad state: Administrator access required.` when the actor is a
+  /// customer — so a test that flips a restaurant inactive while signed in
+  /// as a customer would fail before reaching its assertion. Admin owns
+  /// restaurants and food items; the customer owns the cart. Switching the
+  /// actor for the mutation keeps both invariants intact.
+  void asAdmin(void Function() body) {
+    store.logout();
+    store.login('admin@foodieit.demo', 'admin@example');
+    try {
+      body();
+    } finally {
+      store.logout();
+      store.login('customer@example.com', 'Customer123!');
+    }
+  }
+
   // ═══════════════════════════════════════════════════════════════════════
   // 1. CART QUANTITIES AND TOTALS (Integer Sen)
   // ═══════════════════════════════════════════════════════════════════════
@@ -265,8 +285,8 @@ void main() {
 
     test('revalidateCart throws if item is unavailable', () {
       store.clearCart();
-      // Make f1 unavailable
-      store.setFoodAvailable('f1', false);
+      // Make f1 unavailable (food mutators are admin-only)
+      asAdmin(() => store.setFoodAvailable('f1', false));
       store.addToCart('f2', qty: 1); // f2 is available
 
       // Try to validate f1 (unavailable)
@@ -274,15 +294,15 @@ void main() {
           throwsA(predicate((e) => e is StateError)));
 
       // Restore
-      store.setFoodAvailable('f1', true);
+      asAdmin(() => store.setFoodAvailable('f1', true));
     });
 
     test('revalidateCart throws if restaurant is inactive', () {
       store.clearCart();
-      store.setRestaurantActive('r1', false);
+      asAdmin(() => store.setRestaurantActive('r1', false));
       expect(() => store.revalidateCart('r1', {'f1': 1}),
           throwsA(predicate((e) => e is StateError)));
-      store.setRestaurantActive('r1', true);
+      asAdmin(() => store.setRestaurantActive('r1', true));
     });
 
     test('revalidateCart throws if item belongs to different restaurant', () {
@@ -344,8 +364,8 @@ void main() {
     test('placeOrder preserves cart on failure', () {
       store.clearCart();
       store.addToCart('f1', qty: 1);
-      // Make restaurant inactive to cause failure
-      store.setRestaurantActive('r1', false);
+      // Make restaurant inactive to cause failure (admin-only mutator)
+      asAdmin(() => store.setRestaurantActive('r1', false));
       expect(() => store.placeOrder(
         restaurantId: 'r1',
         quantities: store.cart!.toQuantities(),
@@ -354,7 +374,7 @@ void main() {
       ), throwsA(predicate((e) => e is StateError)));
       // Cart should still have the item
       expect(store.cart!.isEmpty, false);
-      store.setRestaurantActive('r1', true);
+      asAdmin(() => store.setRestaurantActive('r1', true));
     });
   });
 
