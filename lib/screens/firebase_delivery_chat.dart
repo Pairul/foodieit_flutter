@@ -313,6 +313,7 @@ class _OrderChatsState extends State<_OrderChats> {
               .toList()
             ..sort((a, b) => _orderTime(b).compareTo(_orderTime(a)));
           return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               if (widget.role == 'rider' && widget.canAccept)
                 StreamBuilder<QuerySnapshot<_Data>>(
@@ -332,7 +333,7 @@ class _OrderChatsState extends State<_OrderChats> {
                       ..sort((a, b) => _orderTime(b).compareTo(_orderTime(a)));
                     return Column(
                       children: [
-                        const ListTile(title: Text('Available orders')),
+                        const _ChatSectionTitle('Available orders'),
                         if (jobs.isEmpty)
                           const ListTile(
                               subtitle: Text('No orders available.')),
@@ -347,29 +348,44 @@ class _OrderChatsState extends State<_OrderChats> {
                                   ? null
                                   : () => _accept(order),
                               child: Text(_accepting.contains(order.id)
-                                  ? 'Accepting?'
+                                  ? 'Accepting…'
                                   : 'Accept order'),
                             ),
                           ),
-                        const Divider(),
+                        const SizedBox(height: 16),
                       ],
                     );
                   },
                 ),
+              if (orders.isNotEmpty)
+                _ChatSectionTitle(
+                    widget.role == 'admin' ? 'Conversations' : 'Your chats'),
               if (orders.isEmpty)
-                const ListTile(
-                    title: Text('Chats appear when a rider accepts an order.')),
+                const _ChatEmpty(
+                  icon: Icons.forum_outlined,
+                  title: 'No delivery chats yet',
+                  detail: 'Chats appear when a rider accepts an order.',
+                ),
               for (final order in orders)
-                ListTile(
-                  leading: const Icon(Icons.chat_bubble_outline),
-                  title: Text('Order #${order.id}'),
-                  subtitle: Text(switch (widget.role) {
-                    'admin' => 'Monitor conversation',
-                    'customer' => 'Chat with rider',
-                    _ => 'Chat with customer',
-                  }),
-                  onTap: () => _openChat(
-                      order.reference, order.data()['riderId'] as String),
+                Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    leading: const _ChatAvatar(Icons.delivery_dining),
+                    title: Text(
+                      order.data()['restaurantName'] is String
+                          ? order.data()['restaurantName'] as String
+                          : 'Order #${order.id}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                        'Order #${order.id} · ${_statusLabel(order.data()['status'])}'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _openChat(
+                        order.reference, order.data()['riderId'] as String),
+                  ),
                 ),
             ],
           );
@@ -433,7 +449,34 @@ class _ConversationState extends State<_Conversation> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('Order #${widget.order.id}')),
+        appBar: AppBar(
+          titleSpacing: 0,
+          title: Row(
+            children: [
+              _ChatAvatar(widget.monitor
+                  ? Icons.visibility_outlined
+                  : Icons.forum_outlined),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        widget.monitor
+                            ? 'Monitor conversation'
+                            : 'Delivery chat',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    Text('Order #${widget.order.id}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
         body: SafeArea(
           child: StreamBuilder<DocumentSnapshot<_Data>>(
             stream: _order,
@@ -455,6 +498,10 @@ class _ConversationState extends State<_Conversation> {
                       data['status'] == 'pickedUp');
               return Column(
                 children: [
+                  _OrderChatHeader(
+                    name: data['restaurantName'] as String?,
+                    status: _statusLabel(data['status']),
+                  ),
                   Expanded(
                     child: StreamBuilder<QuerySnapshot<_Data>>(
                       stream: _history,
@@ -467,7 +514,14 @@ class _ConversationState extends State<_Conversation> {
                               child: CircularProgressIndicator());
                         final messages = history.data!.docs;
                         if (messages.isEmpty)
-                          return const Center(child: Text('No messages yet'));
+                          return const Center(
+                            child: _ChatEmpty(
+                              icon: Icons.chat_bubble_outline,
+                              title: 'No messages yet',
+                              detail:
+                                  'Messages for this delivery will appear here.',
+                            ),
+                          );
                         return ListView.builder(
                           reverse: true,
                           padding: const EdgeInsets.all(16),
@@ -482,90 +536,255 @@ class _ConversationState extends State<_Conversation> {
                                 : sender == widget.riderId
                                     ? 'Rider'
                                     : 'Customer';
-                            final colors = Theme.of(context).colorScheme;
-                            return Align(
-                              alignment: automated
-                                  ? Alignment.center
-                                  : (sent ||
-                                          (widget.monitor &&
-                                              sender == widget.riderId))
-                                      ? Alignment.centerRight
-                                      : Alignment.centerLeft,
-                              child: Container(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 320),
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: sent
-                                      ? colors.primaryContainer
-                                      : colors.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (automated || widget.monitor)
-                                      Text(label,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall),
-                                    Text(message.data()['text'] as String),
-                                  ],
-                                ),
-                              ),
+                            final timestamp = message.data()['createdAt'];
+                            final time = timestamp is Timestamp
+                                ? MaterialLocalizations.of(context)
+                                    .formatTimeOfDay(
+                                    TimeOfDay.fromDateTime(
+                                        timestamp.toDate().toLocal()),
+                                    alwaysUse24HourFormat:
+                                        MediaQuery.alwaysUse24HourFormatOf(
+                                            context),
+                                  )
+                                : null;
+                            return _MessageBubble(
+                              text: message.data()['text'] as String,
+                              label: label,
+                              outgoing: sent ||
+                                  (widget.monitor && sender == widget.riderId),
+                              automated: automated,
+                              time: message.metadata.hasPendingWrites
+                                  ? 'Sending…'
+                                  : time,
                             );
                           },
                         );
                       },
                     ),
                   ),
-                  if (canSend)
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _composer,
-                              minLines: 1,
-                              maxLines: 3,
-                              maxLength: 500,
-                              decoration: const InputDecoration(
-                                  labelText: 'Message', counterText: ''),
+                  Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    elevation: 2,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                      child: canSend
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _composer,
+                                    minLines: 1,
+                                    maxLines: 4,
+                                    maxLength: 500,
+                                    textCapitalization:
+                                        TextCapitalization.sentences,
+                                    decoration: InputDecoration(
+                                      labelText: 'Message about this order',
+                                      counterText: '',
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(24),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: _composer,
+                                  builder: (context, value, _) =>
+                                      IconButton.filled(
+                                    tooltip: _sending
+                                        ? 'Sending message'
+                                        : 'Send message',
+                                    onPressed:
+                                        _sending || value.text.trim().isEmpty
+                                            ? null
+                                            : _send,
+                                    icon: _sending
+                                        ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.send_rounded),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.lock_outline, size: 18),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                    child: Text(widget.monitor
+                                        ? 'Read-only monitoring'
+                                        : 'This delivery chat is closed.')),
+                              ],
                             ),
-                          ),
-                          ValueListenableBuilder<TextEditingValue>(
-                            valueListenable: _composer,
-                            builder: (context, value, _) => IconButton(
-                              tooltip:
-                                  _sending ? 'Sending message' : 'Send message',
-                              onPressed: _sending || value.text.trim().isEmpty
-                                  ? null
-                                  : _send,
-                              icon: _sending
-                                  ? const SizedBox.square(
-                                      dimension: 20,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2))
-                                  : const Icon(Icons.send),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(widget.monitor
-                          ? 'Read-only monitoring'
-                          : 'This delivery chat is closed.'),
                     ),
+                  ),
                 ],
               );
             },
           ),
         ),
       );
+}
+
+String _statusLabel(Object? status) => switch (status) {
+      'assigned' => 'Rider assigned',
+      'pickedUp' => 'On the way',
+      'delivered' => 'Delivered',
+      'cancelled' => 'Cancelled',
+      _ => 'Delivery',
+    };
+
+class _ChatSectionTitle extends StatelessWidget {
+  const _ChatSectionTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      );
+}
+
+class _ChatAvatar extends StatelessWidget {
+  const _ChatAvatar(this.icon);
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => CircleAvatar(
+        backgroundColor: FoodieitTheme.primaryLight,
+        foregroundColor: FoodieitTheme.primaryDark,
+        child: Icon(icon, size: 20),
+      );
+}
+
+class _ChatEmpty extends StatelessWidget {
+  const _ChatEmpty(
+      {required this.icon, required this.title, required this.detail});
+  final IconData icon;
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ChatAvatar(icon),
+            const SizedBox(height: 12),
+            Text(title,
+                style: Theme.of(context).textTheme.titleMedium,
+                textAlign: TextAlign.center),
+            const SizedBox(height: 4),
+            Text(detail, textAlign: TextAlign.center),
+          ],
+        ),
+      );
+}
+
+class _OrderChatHeader extends StatelessWidget {
+  const _OrderChatHeader({required this.name, required this.status});
+  final String? name;
+  final String status;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        color: FoodieitTheme.primaryLight,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Text(
+          name == null || name!.isEmpty ? status : '$name · $status',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: FoodieitTheme.primaryDark,
+              ),
+        ),
+      );
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({
+    required this.text,
+    required this.label,
+    required this.outgoing,
+    required this.automated,
+    required this.time,
+  });
+
+  final String text;
+  final String label;
+  final bool outgoing;
+  final bool automated;
+  final String? time;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final typography = Theme.of(context).textTheme;
+    final foreground =
+        outgoing || automated ? FoodieitTheme.primaryDark : colors.onSurface;
+    return FractionallySizedBox(
+      alignment: automated
+          ? Alignment.center
+          : outgoing
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+      widthFactor: automated ? 0.95 : 0.84,
+      child: Align(
+        alignment: automated
+            ? Alignment.center
+            : outgoing
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 440),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: automated
+                ? FoodieitTheme.warningBg
+                : outgoing
+                    ? FoodieitTheme.primaryLight
+                    : colors.surface,
+            border: outgoing || automated
+                ? null
+                : Border.all(color: colors.outlineVariant),
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(automated || outgoing ? 18 : 5),
+              bottomRight: Radius.circular(automated || !outgoing ? 18 : 5),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: automated
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            children: [
+              Text(label,
+                  style: typography.labelMedium?.copyWith(
+                      color: foreground, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 3),
+              Text(text,
+                  textAlign: automated ? TextAlign.center : TextAlign.start,
+                  style:
+                      typography.bodyMedium?.copyWith(color: colors.onSurface)),
+              if (time != null) ...[
+                const SizedBox(height: 5),
+                Text(time!,
+                    style: typography.labelSmall
+                        ?.copyWith(color: colors.onSurfaceVariant)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
