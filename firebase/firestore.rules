@@ -25,7 +25,10 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin() ||
                      (isRider() && resource.data.role == 'rider');
       // Only admins can create/activate/deactivate users (except self-registration via Cloud Functions)
-      allow create: if isAdmin() || isOwner(userId);
+      allow create: if isAdmin() ||
+                       (isOwner(userId) &&
+                        request.resource.data.role in ['customer', 'rider'] &&
+                        request.resource.data.get('riderApprovalStatus', 'pending') == 'pending');
       allow update: if isAdmin() ||
                        (isOwner(userId) &&
                         request.resource.data.diff(resource.data).affectedKeys()
@@ -83,9 +86,11 @@ service cloud.firestore {
                      (isRider() && (resource.data.riderId == request.auth.uid ||
                                     resource.data.riderId == null));
 
-      // Customers create their own orders (pricing calculated on backend)
+      // Rider assignments are made by trusted order operations.
       allow create: if isCustomer() &&
-                       request.resource.data.customerId == request.auth.uid;
+                       request.resource.data.customerId == request.auth.uid &&
+                       request.resource.data.get('riderId', null) == null &&
+                       request.resource.data.status in ['draft', 'placed'];
 
       // Customers can update their own draft/placed orders
       // Riders can update delivery status on their assigned orders
@@ -103,6 +108,30 @@ service cloud.firestore {
 
       // Only admins can delete orders
       allow delete: if isAdmin();
+
+      // Delivery chat is scoped to the current rider assignment.
+      match /chats/{riderId}/messages/{messageId} {
+        function delivery() {
+          return get(/databases/$(database)/documents/orders/$(orderId)).data;
+        }
+
+        function isParticipant(order) {
+          return isSignedIn() && order.riderId == riderId &&
+            ((isCustomer() && request.auth.uid == order.customerId) ||
+             (isRider() && request.auth.uid == riderId));
+        }
+
+        allow read: if isParticipant(delivery());
+        allow create: if isParticipant(delivery()) &&
+          delivery().status in ['assigned', 'pickedUp'] &&
+          request.resource.data.keys().hasAll(['senderId', 'text', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt']) &&
+          request.resource.data.senderId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() <= 500 &&
+          request.resource.data.text.matches('(?s).*[^\\s].*') &&
+          request.resource.data.createdAt == request.time;
+      }
 
       // ── Rider location updates sub-collection ────────────────────
       match /rider_locations/{locationId} {

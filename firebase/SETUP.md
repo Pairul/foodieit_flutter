@@ -313,3 +313,45 @@ In demo mode (no Firebase), the same data is seeded in-memory by `AppStore._seed
 
 These credentials are for demo only. MFA is NOT enrolled by default for any
 demo account. Enrol MFA from Profile → Security to test the MFA flow.
+
+## Live delivery chat
+
+The Firebase chat build signs in with Firebase Authentication and lists orders
+from Firestore. Use the same Firebase project on both phones. The existing
+simulator stores accounts and orders locally, so its orders do not appear in
+the Firebase inbox.
+
+1. Register the Android app with application ID
+   `com.foodieit.university.foodieit` in Firebase, enable Email/Password sign-in,
+   and initialize Firestore.
+2. Deploy the Firestore rules in this directory to that project. From
+   `firebase/`, run `firebase deploy --only firestore:rules --project PROJECT_ID`.
+3. Create two Email/Password accounts in Firebase Authentication. In Firestore,
+   create `users/CUSTOMER_UID` with `role: "customer"` and
+   `users/RIDER_UID` with `role: "rider"`. Use the Firebase Auth UIDs as the
+   document IDs.
+4. For a test delivery, create an `orders` document through the Firebase
+   console with string fields `customerId: CUSTOMER_UID`,
+   `riderId: RIDER_UID`, and `status: "assigned"`. Set `createdAt` to a
+   Firestore timestamp. A trusted order service can populate these same
+   fields for real deliveries.
+5. Build from the repository root using the Firebase Android app
+   configuration values. Install the APK on both phones and sign in as
+   the customer on one and the rider on the other.
+
+   ```powershell
+   flutter build apk --debug `
+     --dart-define=FIREBASE_CHAT=true `
+     --dart-define=FIREBASE_API_KEY=YOUR_API_KEY `
+     --dart-define=FIREBASE_APP_ID=YOUR_ANDROID_APP_ID `
+     --dart-define=FIREBASE_MESSAGING_SENDER_ID=YOUR_PROJECT_NUMBER `
+     --dart-define=FIREBASE_PROJECT_ID=YOUR_PROJECT_ID
+   ```
+
+6. Open the same order on both phones and send a message in each direction.
+   Change the order status to `delivered` and verify both phones can read
+   the existing conversation and the composer closes.
+
+Messaging is available for assigned and picked-up deliveries. Firestore rules
+restrict each conversation to the customer and the currently assigned rider
+and reject client-supplied sender IDs that differ from the signed-in UID.

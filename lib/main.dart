@@ -7,8 +7,12 @@ import 'theme/app_theme.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/mfa_screen.dart';
+import 'screens/firebase_delivery_chat.dart';
 
-void main() => runApp(const FoodieitApp());
+void main() {
+  const firebaseChat = bool.fromEnvironment('FIREBASE_CHAT');
+  runApp(firebaseChat ? const FirebaseDeliveryChatApp() : const FoodieitApp());
+}
 
 class FoodieitApp extends StatefulWidget {
   const FoodieitApp({super.key});
