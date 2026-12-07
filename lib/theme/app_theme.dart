@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Foodieit design system.
@@ -9,12 +11,12 @@ class FoodieitTheme {
   FoodieitTheme._();
 
   // ── Brand palette ──────────────────────────────────────────────
-  static const Color primary = Color(0xFFFC8019);       // Swiggy-style warm orange
-  static const Color primaryDark = Color(0xFFE66A00);
+  static const Color primary = Color(0xFFF65B12);
+  static const Color primaryDark = Color(0xFFB83C00);
   static const Color primaryLight = Color(0xFFFFE6D1);
   static const Color accent = Color(0xFFFFB74D);
   static const Color surface = Colors.white;
-  static const Color background = Color(0xFFFFF8F2);     // warm off-white
+  static const Color background = Color(0xFFF7F7FA);
   static const Color cardBg = Colors.white;
   static const Color textPrimary = Color(0xFF1A1A2E);    // near-black, readable
   static const Color textSecondary = Color(0xFF6B6B80);

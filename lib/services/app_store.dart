@@ -1105,6 +1105,7 @@ class AppStore extends ChangeNotifier {
     required String address,
     GeoPoint? deliveryPoint,
     required String idempotencyKey,
+    PaymentMethod paymentMethod = PaymentMethod.cash,
   }) {
     final u = _actor();
     _check(u.role == Role.customer, 'Customer account required.');
@@ -1173,6 +1174,9 @@ class AppStore extends ChangeNotifier {
       id: _id('o'), customerId: u.id, restaurantId: restaurantId, lines: lines,
       address: a, status: OrderStatus.placed,
       createdAt: DateTime.now(), deliveryPoint: deliveryPoint, financials: financials,
+      paymentMethod: paymentMethod,
+      paymentStatus: paymentMethod == PaymentMethod.cash
+          ? PaymentStatus.dueOnDelivery : PaymentStatus.simulated,
     );
     _orders.add(o);
     _usedIdempotencyKeys.add(idempotencyKey);
@@ -1201,6 +1205,7 @@ class AppStore extends ChangeNotifier {
     required String address,
     GeoPoint? deliveryPoint,
     bool draft = false,
+    PaymentMethod? paymentMethod,
   }) {
     final u = _actor(); _check(u.role == Role.customer, 'Customer account required.');
     final a = _text(address, 'Delivery address');
@@ -1213,7 +1218,7 @@ class AppStore extends ChangeNotifier {
     final lines = _priceCart(restaurantId, quantities);
     final foodSubtotal = lines.fold<int>(0, (s, l) => s + l.total);
 
-    // Calculate financials only if not a draft and delivery point is provided
+    // Published drafts and edited orders use the same fallback fee as checkout.
     OrderFinancials? financials;
     if (!draft && deliveryPoint != null) {
       final quote = calculateDeliveryQuote(restaurantId, deliveryPoint);
@@ -1242,16 +1247,41 @@ class AppStore extends ChangeNotifier {
       );
     }
 
+    if (!draft && financials == null) {
+      final commission = calculateCommission(foodSubtotal);
+      financials = OrderFinancials(
+        restaurantPoint: const GeoPoint(3.2150, 101.7300),
+        deliveryPoint: const GeoPoint(3.1700, 101.6700),
+        distanceKm: 0,
+        deliveryFeeCents: 500,
+        riderPayoutCents: 300,
+        foodSubtotalCents: foodSubtotal,
+        commissionRatePercent: commissionConfig.commissionRatePercent.round(),
+        commissionCents: commission,
+        restaurantNetCents: foodSubtotal - commission,
+        totalCents: foodSubtotal + 500,
+        pricingSnapshot: DeliveryPricingConfig(),
+      );
+    }
+
     if (old == null) {
       final o = FoodOrder(
         id: _id('o'), customerId: u.id, restaurantId: restaurantId, lines: lines,
         address: a, status: draft ? OrderStatus.draft : OrderStatus.placed,
         createdAt: DateTime.now(), deliveryPoint: deliveryPoint, financials: financials,
+        paymentMethod: paymentMethod ?? PaymentMethod.cash,
+        paymentStatus: draft ? PaymentStatus.unpaid
+            : (paymentMethod ?? PaymentMethod.cash) == PaymentMethod.cash
+                ? PaymentStatus.dueOnDelivery : PaymentStatus.simulated,
       );
       _orders.add(o); notifyListeners(); return o;
     }
     old.lines = lines; old.address = a;
     old.deliveryPoint = deliveryPoint; old.financials = financials;
+    old.paymentMethod = paymentMethod ?? old.paymentMethod;
+    old.paymentStatus = draft ? PaymentStatus.unpaid
+        : old.paymentMethod == PaymentMethod.cash
+            ? PaymentStatus.dueOnDelivery : PaymentStatus.simulated;
     old.status = old.status == OrderStatus.draft ? (draft ? OrderStatus.draft : OrderStatus.placed) : OrderStatus.updated;
     old.revision++; notifyListeners(); return old;
   }

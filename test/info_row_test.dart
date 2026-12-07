@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foodieit/theme/app_theme.dart';

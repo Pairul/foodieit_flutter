@@ -1,5 +1,8 @@
 import 'dart:math' as math;
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+
 
 enum Role { customer, admin, rider }
 enum OrderStatus { draft, placed, updated, assigned, pickedUp, delivered, cancelled }
@@ -422,6 +425,18 @@ class OrderLine {
   const OrderLine(this.foodId, this.name, this.quantity, this.unitCents);
   int get total => quantity * unitCents;
 }
+enum PaymentMethod {
+  cash('Cash on delivery', 'Pay your rider when your food arrives'),
+  card('Credit / debit card', 'Visa or Mastercard · demo payment'),
+  banking('Online banking', 'FPX bank transfer · demo payment'),
+  wallet('E-wallet', 'Touch ’n Go / GrabPay · demo payment');
+
+  final String label, description;
+  const PaymentMethod(this.label, this.description);
+}
+
+enum PaymentStatus { unpaid, dueOnDelivery, simulated }
+
 class FoodOrder {
   final String id, customerId, restaurantId;
   final DateTime createdAt;
@@ -430,6 +445,8 @@ class FoodOrder {
   String? riderId;
   OrderStatus status;
   int revision;
+  PaymentMethod paymentMethod;
+  PaymentStatus paymentStatus;
 
   // Delivery address coordinates
   GeoPoint? deliveryPoint;
@@ -440,10 +457,18 @@ class FoodOrder {
   FoodOrder({required this.id, required this.customerId, required this.restaurantId,
     required this.lines, required this.address, required this.status,
     required this.createdAt, this.riderId, this.revision = 1,
-    this.deliveryPoint, this.financials});
+    this.deliveryPoint, this.financials,
+    this.paymentMethod = PaymentMethod.cash,
+    this.paymentStatus = PaymentStatus.unpaid});
 
   int get totalCents => financials?.totalCents ??
       lines.fold(0, (sum, line) => sum + line.total);
+
+  String get paymentStatusLabel => switch (paymentStatus) {
+    PaymentStatus.unpaid => 'Not paid',
+    PaymentStatus.dueOnDelivery => 'Payment due on delivery',
+    PaymentStatus.simulated => 'Demo payment completed · no money charged',
+  };
 
   int get foodSubtotalCents =>
       lines.fold(0, (sum, line) => sum + line.total);

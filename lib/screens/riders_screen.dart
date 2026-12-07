@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'orders_screen.dart';

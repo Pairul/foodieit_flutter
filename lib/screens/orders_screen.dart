@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../models/entities.dart';
 import '../services/app_scope.dart';
@@ -159,6 +161,9 @@ class _OrderCard extends StatelessWidget {
             ),
           ],
 
+          const SizedBox(height: 8),
+          Text(o.paymentMethod.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text(o.paymentStatusLabel, style: Theme.of(context).textTheme.bodySmall),
           // Details expansion
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
@@ -197,7 +202,7 @@ class _OrderCard extends StatelessWidget {
                     children: [
                       _FinRow('Food subtotal', money(o.financials!.foodSubtotalCents)),
                       _FinRow('Delivery fee', money(o.financials!.deliveryFeeCents)),
-                      _FinRow('Total paid', money(o.financials!.totalCents)),
+                      _FinRow('Order total', money(o.financials!.totalCents)),
                       if (u.role == Role.admin || u.role == Role.rider) ...[
                         const SizedBox(height: 4),
                         _FinRow('Commission (${o.financials!.commissionRatePercent}%)', money(o.financials!.commissionCents)),

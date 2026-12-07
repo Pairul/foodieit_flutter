@@ -1,9 +1,12 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../models/entities.dart';
 import '../services/app_scope.dart';
 import '../services/app_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/payment_picker.dart';
 
 class CheckoutScreen extends StatefulWidget {
   final String restaurantId;
@@ -32,6 +35,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   DeliveryQuote? quote;
   String? quoteError;
   bool quoteCalculating = false;
+  PaymentMethod paymentMethod = PaymentMethod.cash;
+
+  Future<void> _choosePayment() async {
+    final selected = await showPaymentPicker(context, paymentMethod);
+    if (mounted && selected != null) setState(() => paymentMethod = selected);
+  }
 
   // Simulated delivery coordinates (in production, from address geocoding or map pin)
   GeoPoint? _deliveryPoint;
@@ -47,8 +56,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!initialized) {
-      address.text = widget.initialAddress ?? AppScope.of(context).current?.address ?? '';
+      address.text =
+          widget.initialAddress ?? AppScope.of(context).current?.address ?? '';
       initialized = true;
+      if (widget.orderId != null) {
+        paymentMethod =
+            AppScope.of(context).order(widget.orderId!).paymentMethod;
+      }
       _calculateQuote();
     }
   }
@@ -83,7 +97,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
 
     try {
-      final q = store.calculateDeliveryQuote(widget.restaurantId, _deliveryPoint!);
+      final q =
+          store.calculateDeliveryQuote(widget.restaurantId, _deliveryPoint!);
       setState(() {
         quote = q;
         quoteCalculating = false;
@@ -91,7 +106,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } catch (e) {
       setState(() {
         quote = null;
-        quoteError = e is StateError ? e.message.toString() : 'Unable to calculate delivery.';
+        quoteError = e is StateError
+            ? e.message.toString()
+            : 'Unable to calculate delivery.';
         quoteCalculating = false;
       });
     }
@@ -108,7 +125,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return true;
     } catch (e) {
       if (mounted) {
-        showFeedback(context, e is StateError ? e.message.toString() : 'Unable to validate cart.', isError: true);
+        showFeedback(context,
+            e is StateError ? e.message.toString() : 'Unable to validate cart.',
+            isError: true);
       }
       return false;
     }
@@ -145,28 +164,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     // Generate idempotency key from current timestamp + customer ID
     final store = AppScope.of(context);
-    final idempotencyKey = '${store.current!.id}_${DateTime.now().millisecondsSinceEpoch}';
+    final idempotencyKey =
+        '${store.current!.id}_${DateTime.now().millisecondsSinceEpoch}';
 
     try {
-      final order = store.placeOrder(
-        restaurantId: widget.restaurantId,
-        quantities: Map.of(cart),
-        address: address.text,
-        deliveryPoint: _deliveryPoint,
-        idempotencyKey: idempotencyKey,
-      );
+      final order = widget.orderId != null
+          ? store.saveOrder(
+              id: widget.orderId,
+              revision: widget.revision,
+              restaurantId: widget.restaurantId,
+              quantities: Map.of(cart),
+              address: address.text,
+              deliveryPoint: _deliveryPoint,
+              paymentMethod: paymentMethod,
+            )
+          : store.placeOrder(
+              restaurantId: widget.restaurantId,
+              quantities: Map.of(cart),
+              address: address.text,
+              deliveryPoint: _deliveryPoint,
+              idempotencyKey: idempotencyKey,
+              paymentMethod: paymentMethod,
+            );
 
       if (mounted) {
         // Navigate to confirmation screen
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute<void>(builder: (_) => OrderConfirmationScreen(orderId: order.id)),
+          MaterialPageRoute<void>(
+              builder: (_) => OrderConfirmationScreen(orderId: order.id)),
         );
       }
     } catch (e) {
       if (mounted) {
         setState(() => saving = false);
-        showFeedback(context, e is StateError ? e.message.toString() : 'Unable to place order.', isError: true);
+        showFeedback(context,
+            e is StateError ? e.message.toString() : 'Unable to place order.',
+            isError: true);
       }
     }
   }
@@ -183,6 +217,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         address: address.text,
         deliveryPoint: null,
         draft: true,
+        paymentMethod: paymentMethod,
       );
       if (mounted) {
         showFeedback(context, 'Draft saved');
@@ -191,7 +226,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => saving = false);
-        showFeedback(context, e is StateError ? e.message.toString() : 'Unable to save draft.', isError: true);
+        showFeedback(context,
+            e is StateError ? e.message.toString() : 'Unable to save draft.',
+            isError: true);
       }
     }
   }
@@ -200,15 +237,56 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final r = s.restaurant(widget.restaurantId);
-    final subtotal = cart.entries.fold<int>(0, (sum, e) => sum + s.food(e.key).priceCents * e.value);
-    final deliveryFee = quote?.deliveryFeeCents ?? 0;
+    final subtotal = cart.entries
+        .fold<int>(0, (sum, e) => sum + s.food(e.key).priceCents * e.value);
+    final deliveryFee = quote?.deliveryFeeCents ?? 500;
     final total = subtotal + deliveryFee;
     final commission = s.calculateCommission(subtotal);
     final existing = widget.orderId == null ? null : s.order(widget.orderId!);
-    final allFoods = s.foods.where((f) => f.restaurantId == widget.restaurantId && f.available && !f.removed).toList();
+    final allFoods = s.foods
+        .where((f) =>
+            f.restaurantId == widget.restaurantId && f.available && !f.removed)
+        .toList();
 
     return Scaffold(
-      appBar: AppBar(title: Text(existing == null ? 'Checkout' : 'Edit ${existing.id}')),
+      appBar: AppBar(
+          title: Text(existing == null ? 'Checkout' : 'Edit ${existing.id}')),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: FoodieitTheme.divider))),
+          child: Row(children: [
+            Expanded(
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(money(total),
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const Text('Total incl. delivery',
+                      style: TextStyle(fontSize: 11)),
+                ])),
+            const SizedBox(width: 12),
+            Flexible(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: saving ||
+                          cart.isEmpty ||
+                          quoteError != null ||
+                          quoteCalculating
+                      ? null
+                      : _placeOrder,
+                  child: Text(saving
+                      ? 'Saving…'
+                      : existing != null && existing.status != OrderStatus.draft
+                          ? 'Save changes'
+                          : 'Place order'),
+                )),
+          ]),
+        ),
+      ),
       body: PageBody(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
@@ -217,12 +295,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                FoodImage(url: r.imageUrl, width: 56, height: 56, radius: FoodieitTheme.radiusSm, fallbackIcon: Icons.storefront),
+                FoodImage(
+                    url: r.imageUrl,
+                    width: 56,
+                    height: 56,
+                    radius: FoodieitTheme.radiusSm,
+                    fallbackIcon: Icons.storefront),
                 const SizedBox(width: 12),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(r.name, style: Theme.of(context).textTheme.titleMedium),
-                  Text(r.cuisine, style: Theme.of(context).textTheme.bodySmall),
-                ])),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(r.name,
+                          style: Theme.of(context).textTheme.titleMedium),
+                      Text(r.cuisine,
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ])),
               ],
             ),
           ),
@@ -230,7 +318,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
           SectionHeader('Your items'),
           if (cart.isEmpty)
-            const EmptyState('Your cart is empty. Go back to add food.', icon: Icons.shopping_cart_outlined),
+            const EmptyState('Your cart is empty. Go back to add food.',
+                icon: Icons.shopping_cart_outlined),
 
           for (final entry in cart.entries.toList()) ...[
             _CartLineItem(
@@ -238,7 +327,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               priceCents: s.food(entry.key).priceCents,
               quantity: entry.value,
               imageUrl: s.food(entry.key).imageUrl,
-              unavailable: !s.food(entry.key).available || s.food(entry.key).removed,
+              unavailable:
+                  !s.food(entry.key).available || s.food(entry.key).removed,
               saving: saving,
               onQty: (qty) => setState(() {
                 if (qty <= 0) {
@@ -264,19 +354,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 title: const Text('Add more items'),
                 tilePadding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  for (final f in allFoods.where((f) => !cart.containsKey(f.id)))
+                  for (final f
+                      in allFoods.where((f) => !cart.containsKey(f.id)))
                     ListTile(
                       dense: true,
                       leading: ClipRRect(
-                        borderRadius: BorderRadius.circular(FoodieitTheme.radiusXs),
-                        child: FoodImage(url: f.imageUrl, width: 40, height: 40, radius: FoodieitTheme.radiusXs),
+                        borderRadius:
+                            BorderRadius.circular(FoodieitTheme.radiusXs),
+                        child: FoodImage(
+                            url: f.imageUrl,
+                            width: 40,
+                            height: 40,
+                            radius: FoodieitTheme.radiusXs),
                       ),
                       title: Text(f.name),
-                      trailing: Text(money(f.priceCents), style: const TextStyle(fontWeight: FontWeight.w700, color: FoodieitTheme.primary)),
-                      onTap: saving ? null : () => setState(() {
-                        cart[f.id] = 1;
-                        _calculateQuote();
-                      }),
+                      trailing: Text(money(f.priceCents),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: FoodieitTheme.primary)),
+                      onTap: saving
+                          ? null
+                          : () => setState(() {
+                                cart[f.id] = 1;
+                                _calculateQuote();
+                              }),
                     ),
                 ],
               ),
@@ -292,7 +393,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               controller: address,
               maxLines: 3,
               maxLength: 500,
-              decoration: const InputDecoration(labelText: 'Where should we deliver?'),
+              decoration:
+                  const InputDecoration(labelText: 'Where should we deliver?'),
               onChanged: (_) => _calculateQuote(),
             ),
           ),
@@ -309,11 +411,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               children: [
                 Icon(Icons.location_on, size: 16, color: FoodieitTheme.info),
                 const SizedBox(width: 8),
-                Expanded(child: Text(
+                Expanded(
+                    child: Text(
                   quote != null
                       ? 'Delivery pin: ${_deliveryPoint!.lat.toStringAsFixed(4)}, ${_deliveryPoint!.lng.toStringAsFixed(4)}'
                       : 'Delivery pin will be set from your address.',
-                  style: TextStyle(fontSize: 11, color: FoodieitTheme.info, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: FoodieitTheme.info,
+                      fontWeight: FontWeight.w600),
                 )),
               ],
             ),
@@ -332,9 +438,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline, size: 20, color: FoodieitTheme.danger),
+                  Icon(Icons.error_outline,
+                      size: 20, color: FoodieitTheme.danger),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(quoteError!, style: TextStyle(fontSize: 13, color: FoodieitTheme.danger, fontWeight: FontWeight.w600))),
+                  Expanded(
+                      child: Text(quoteError!,
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: FoodieitTheme.danger,
+                              fontWeight: FontWeight.w600))),
                 ],
               ),
             )
@@ -344,29 +456,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Delivery & Pricing', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Delivery & Pricing',
+                      style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Distance', style: Theme.of(context).textTheme.bodyMedium),
-                      Text('${quote!.distanceKm.toStringAsFixed(1)} km', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                      Text('Distance',
+                          style: Theme.of(context).textTheme.bodyMedium),
+                      Text('${quote!.distanceKm.toStringAsFixed(1)} km',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600)),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Base fee', style: Theme.of(context).textTheme.bodySmall),
-                      Text(money(quote!.pricingConfig.baseFeeCents), style: Theme.of(context).textTheme.bodySmall),
+                      Text('Base fee',
+                          style: Theme.of(context).textTheme.bodySmall),
+                      Text(money(quote!.pricingConfig.baseFeeCents),
+                          style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
                   const SizedBox(height: 2),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Distance charge (${money(quote!.pricingConfig.perKmRateCents)}/km)', style: Theme.of(context).textTheme.bodySmall),
-                      Text(money((quote!.distanceKm * quote!.pricingConfig.perKmRateCents).round()), style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                          'Distance charge (${money(quote!.pricingConfig.perKmRateCents)}/km)',
+                          style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                          money((quote!.distanceKm *
+                                  quote!.pricingConfig.perKmRateCents)
+                              .round()),
+                          style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
                 ],
@@ -375,6 +501,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             const SizedBox(height: 8),
           ],
 
+          SectionHeader('Payment method'),
+          BrandedCard(
+            onTap: saving ? null : _choosePayment,
+            child: Row(children: [
+              Icon(paymentIcon(paymentMethod),
+                  color: FoodieitTheme.primaryDark),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(paymentMethod.label,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(paymentMethod.description,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ])),
+              const SizedBox(width: 8),
+              const Icon(Icons.expand_more),
+            ]),
+          ),
+          const SizedBox(height: 16),
           // Price breakdown
           BrandedCard(
             padding: const EdgeInsets.all(16),
@@ -382,24 +529,37 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               children: [
                 _PriceRow(label: 'Food subtotal', value: money(subtotal)),
                 const SizedBox(height: 8),
-                _PriceRow(label: 'Delivery fee', value: quote != null ? money(deliveryFee) : 'Calculating...'),
+                _PriceRow(label: 'Delivery fee', value: money(deliveryFee)),
                 const Divider(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Total', style: Theme.of(context).textTheme.titleLarge),
-                    Text(money(total), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: FoodieitTheme.primary)),
+                    Text('Total',
+                        style: Theme.of(context).textTheme.titleLarge),
+                    Text(money(total),
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: FoodieitTheme.primary)),
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text('MYR - Simulated payment (no real charges)', style: Theme.of(context).textTheme.bodySmall),
+                Text('MYR - Simulated payment (no real charges)',
+                    style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 8),
                 // Commission breakdown (admin only info)
                 if (s.current!.role == Role.admin) ...[
                   const Divider(),
-                  _PriceRow(label: 'Commission (10% of food)', value: money(commission)),
-                  _PriceRow(label: 'Restaurant net', value: money(subtotal - commission)),
-                  _PriceRow(label: 'Rider payout', value: quote != null ? money(quote!.riderPayoutCents) : '-'),
+                  _PriceRow(
+                      label: 'Commission (10% of food)',
+                      value: money(commission)),
+                  _PriceRow(
+                      label: 'Restaurant net',
+                      value: money(subtotal - commission)),
+                  _PriceRow(
+                      label: 'Rider payout',
+                      value:
+                          quote != null ? money(quote!.riderPayoutCents) : '-'),
                 ],
               ],
             ),
@@ -419,38 +579,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 children: [
                   Icon(Icons.lock, size: 14, color: FoodieitTheme.warning),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(
+                  Expanded(
+                      child: Text(
                     'The confirmed distance, pricing, and amounts are saved with your order and will not change after acceptance.',
-                    style: TextStyle(fontSize: 11, color: FoodieitTheme.warning, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                        fontSize: 11,
+                        color: FoodieitTheme.warning,
+                        fontWeight: FontWeight.w600),
                   )),
                 ],
               ),
             ),
           const SizedBox(height: 24),
 
-          // Place order button (with idempotency protection)
-          FilledButton(
-            onPressed: saving || cart.isEmpty || quoteError != null ? null : _placeOrder,
-            child: saving
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-                        SizedBox(width: 12),
-                        Text('Placing order...'),
-                      ],
-                    ),
-                  )
-                : Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Text(existing == null || existing.status == OrderStatus.draft ? 'Place order - ${money(total)}' : 'Save changes'),
-                  ),
-          ),
           if (existing == null || existing.status == OrderStatus.draft) ...[
             const SizedBox(height: 10),
-            OutlinedButton(onPressed: saving || cart.isEmpty ? null : _saveDraft, child: const Text('Save as draft')),
+            OutlinedButton(
+                onPressed: saving || cart.isEmpty ? null : _saveDraft,
+                child: const Text('Save as draft')),
           ],
         ],
       ),
@@ -485,16 +631,25 @@ class OrderConfirmationScreen extends StatelessWidget {
                 color: FoodieitTheme.successBg,
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.check_circle, size: 64, color: FoodieitTheme.success),
+              child: Icon(Icons.check_circle,
+                  size: 64, color: FoodieitTheme.success),
             ),
           ),
           const SizedBox(height: 20),
           Center(
-            child: Text('Order placed!', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+            child: Text('Order placed!',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.w800)),
           ),
           const SizedBox(height: 4),
           Center(
-            child: Text('Order #${o.id}', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: FoodieitTheme.textSecondary)),
+            child: Text('Order #${o.id}',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: FoodieitTheme.textSecondary)),
           ),
           const SizedBox(height: 24),
 
@@ -506,9 +661,16 @@ class OrderConfirmationScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    FoodImage(url: r.imageUrl, width: 48, height: 48, radius: FoodieitTheme.radiusSm, fallbackIcon: Icons.storefront),
+                    FoodImage(
+                        url: r.imageUrl,
+                        width: 48,
+                        height: 48,
+                        radius: FoodieitTheme.radiusSm,
+                        fallbackIcon: Icons.storefront),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(r.name, style: Theme.of(context).textTheme.titleMedium)),
+                    Expanded(
+                        child: Text(r.name,
+                            style: Theme.of(context).textTheme.titleMedium)),
                     StatusBadge(o.status, compact: true),
                   ],
                 ),
@@ -520,33 +682,54 @@ class OrderConfirmationScreen extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('${line.quantity} x ${line.name}'),
-                        Text(money(line.total), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Expanded(
+                            child: Text('${line.quantity} x ${line.name}')),
+                        const SizedBox(width: 12),
+                        Text(money(line.total),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
                 const Divider(height: 24),
                 // Price breakdown
                 if (o.financials != null) ...[
-                  _PriceRow(label: 'Food subtotal', value: money(o.financials!.foodSubtotalCents)),
+                  _PriceRow(
+                      label: 'Food subtotal',
+                      value: money(o.financials!.foodSubtotalCents)),
                   const SizedBox(height: 6),
-                  _PriceRow(label: 'Delivery fee', value: money(o.financials!.deliveryFeeCents)),
+                  _PriceRow(
+                      label: 'Delivery fee',
+                      value: money(o.financials!.deliveryFeeCents)),
                   const SizedBox(height: 6),
                   if (o.financials!.distanceKm > 0)
-                    _PriceRow(label: 'Distance', value: '${o.financials!.distanceKm.toStringAsFixed(1)} km'),
+                    _PriceRow(
+                        label: 'Distance',
+                        value:
+                            '${o.financials!.distanceKm.toStringAsFixed(1)} km'),
                 ] else ...[
-                  _PriceRow(label: 'Food subtotal', value: money(o.foodSubtotalCents)),
+                  _PriceRow(
+                      label: 'Food subtotal',
+                      value: money(o.foodSubtotalCents)),
                 ],
                 const Divider(height: 24),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Total paid', style: Theme.of(context).textTheme.titleMedium),
-                    Text(money(o.totalCents), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: FoodieitTheme.primary)),
+                    Expanded(
+                        child: Text('Order total',
+                            style: Theme.of(context).textTheme.titleMedium)),
+                    const SizedBox(width: 12),
+                    Text(money(o.totalCents),
+                        style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: FoodieitTheme.primary)),
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text('Simulated payment - no real charges', style: Theme.of(context).textTheme.bodySmall),
+                Text('Simulated payment - no real charges',
+                    style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
           ),
@@ -558,11 +741,25 @@ class OrderConfirmationScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Delivery address', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('Delivery address',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
                 Text(o.address),
+                const SizedBox(height: 12),
+                InfoRow(
+                    icon: paymentIcon(o.paymentMethod),
+                    label: 'Payment method',
+                    value: o.paymentMethod.label),
+                Text(o.paymentStatusLabel,
+                    style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 8),
-                InfoRow(icon: Icons.delivery_dining, label: 'Estimated time', value: '25-35 min'),
+                InfoRow(
+                    icon: Icons.delivery_dining,
+                    label: 'Estimated time',
+                    value: '25-35 min'),
               ],
             ),
           ),
@@ -617,23 +814,44 @@ class _CartLineItem extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(FoodieitTheme.radiusSm),
-              child: FoodImage(url: imageUrl, width: 56, height: 56, radius: FoodieitTheme.radiusSm),
+              child: FoodImage(
+                  url: imageUrl,
+                  width: 56,
+                  height: 56,
+                  radius: FoodieitTheme.radiusSm),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  Text('${money(priceCents)} each', style: Theme.of(context).textTheme.bodySmall),
+                  Text(name,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Text('${money(priceCents)} each',
+                      style: Theme.of(context).textTheme.bodySmall),
                   if (unavailable)
-                    Text('Unavailable - remove this item', style: TextStyle(fontSize: 12, color: FoodieitTheme.danger, fontWeight: FontWeight.w600)),
-                  Text(money(priceCents * quantity), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: FoodieitTheme.primary)),
+                    Text('Unavailable - remove this item',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: FoodieitTheme.danger,
+                            fontWeight: FontWeight.w600)),
+                  Text(money(priceCents * quantity),
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: FoodieitTheme.primary)),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            QuantityStepper(quantity: quantity, onChanged: saving ? (_) {} : onQty, min: 0, compact: true),
+            QuantityStepper(
+                quantity: quantity,
+                onChanged: saving ? (_) {} : onQty,
+                min: 0,
+                compact: true),
           ],
         ),
       );
@@ -648,8 +866,15 @@ class _PriceRow extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: Theme.of(context).textTheme.bodyMedium),
-          Text(value, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+          Expanded(
+              child:
+                  Text(label, style: Theme.of(context).textTheme.bodyMedium)),
+          const SizedBox(width: 12),
+          Text(value,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600)),
         ],
       );
 }

@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../models/entities.dart';
 import '../services/app_scope.dart';
@@ -12,13 +14,17 @@ class CustomerHomeScreen extends StatefulWidget {
   State<CustomerHomeScreen> createState() => _CustomerHomeScreenState();
 }
 
-/// Width of one promo banner in the horizontal carousel. Must be finite —
-/// a horizontally scrolling `ListView` gives its children `w=Infinity`.
-const double _promoBannerWidth = 300;
-
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   String search = '';
   String selectedCategory = 'all';
+  bool topRated = false;
+  final searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,18 +44,26 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             f.categoryId == selectedCategory);
         if (!restaurantMatches && !hasFoodInCategory) return false;
       }
-      if (search.isNotEmpty &&
-          !'${r.name} ${r.cuisine}'.toLowerCase().contains(search.toLowerCase())) return false;
+      final query = search.trim().toLowerCase();
+      if (query.isNotEmpty &&
+          !'${r.name} ${r.cuisine}'.toLowerCase().contains(query) &&
+          !s.foods.any((f) => f.restaurantId == r.id && f.available &&
+              !f.removed && f.name.toLowerCase().contains(query))) return false;
       return true;
     }).toList();
+    if (topRated) {
+      filteredRestaurants.sort((a, b) =>
+          (s.average(b.id) ?? 0).compareTo(s.average(a.id) ?? 0));
+    }
 
     final popularFoods = s.foods
-        .where((f) => !f.removed && f.available && f.restaurantId.isNotEmpty)
+        .where((f) => !f.removed && f.available &&
+            s.restaurants.any((r) => r.id == f.restaurantId && r.active))
         .toList();
 
     return Scaffold(
       backgroundColor: FoodieitTheme.background,
-      body: PageBody(
+      body: SafeArea(child: PageBody(
         children: [
         // ── Delivery address bar ──
         BrandedCard(
@@ -79,51 +93,26 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         ),
         const SizedBox(height: 16),
 
+        Text('Good food. Great mood.',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+        const SizedBox(height: 6),
+        Text('Your next favourite meal is around the corner.',
+            style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 18),
         // ── Search ──
         SearchField(
+          controller: searchController,
           hint: 'Search for restaurants or dishes',
           onChanged: (v) => setState(() => search = v),
         ),
         const SizedBox(height: 20),
 
-        // ── Promo banners ──
-        // Banners live in a HORIZONTAL ListView, which hands each child
-        // BoxConstraints(w=Infinity). PromoBanner therefore needs a finite
-        // explicit width here, or layout throws "infinite width".
-        SizedBox(
-          height: 170,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: const [
-              PromoBanner(
-                width: _promoBannerWidth,
-                title: 'Free delivery',
-                subtitle: 'On your first 3 orders this week',
-                icon: Icons.delivery_dining,
-              ),
-              SizedBox(width: 12),
-              PromoBanner(
-                width: _promoBannerWidth,
-                title: '20% OFF',
-                subtitle: 'Malaysian favourites at Selera Kampung',
-                color: FoodieitTheme.info,
-                icon: Icons.local_fire_department,
-              ),
-              SizedBox(width: 12),
-              PromoBanner(
-                width: _promoBannerWidth,
-                title: 'Healthy picks',
-                subtitle: 'Fresh bowls from RM13.90',
-                icon: Icons.eco,
-                color: FoodieitTheme.success,
-              ),
-            ],
-          ),
-        ),
+        if (popularFoods.isNotEmpty)
+          _DiscoveryBanner(food: popularFoods.first),
         const SizedBox(height: 24),
 
         // ── Categories ──
-        SectionHeader('Categories'),
+        SectionHeader('What’s on your mind?'),
         SizedBox(
           height: 92,
           child: ListView(
@@ -142,7 +131,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                             color: selectedCategory == cat.id
                                 ? FoodieitTheme.primary
                                 : FoodieitTheme.primaryLight,
-                            borderRadius: BorderRadius.circular(FoodieitTheme.radiusMd),
+                            shape: BoxShape.circle,
                           ),
                           child: Icon(cat.icon,
                               size: 24,
@@ -168,7 +157,18 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         const SizedBox(height: 24),
 
         // ── Popular restaurants ──
-        SectionHeader('Popular near you', subtitle: '${filteredRestaurants.length} restaurants'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilterChip(label: const Text('Top rated'), selected: topRated,
+              avatar: const Icon(Icons.star_outline, size: 16),
+              onSelected: (v) => setState(() => topRated = v)),
+          if (selectedCategory != 'all' || search.isNotEmpty)
+            ActionChip(label: const Text('Clear filters'), onPressed: () => setState(() {
+              selectedCategory = 'all'; search = ''; topRated = false;
+              searchController.clear();
+            })),
+        ]),
+        const SizedBox(height: 16),
+        SectionHeader('Restaurants to explore', subtitle: '${filteredRestaurants.length} places near you'),
         if (filteredRestaurants.isEmpty)
           const EmptyState('No restaurants match your search.', icon: Icons.search_off),
         for (final r in filteredRestaurants) ...[
@@ -195,7 +195,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           ),
         ],
       ],
-      ),
+      )),
     );
   }
 
@@ -208,6 +208,45 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       saveLabel: 'Save address',
     );
   }
+}
+
+class _DiscoveryBanner extends StatelessWidget {
+  final FoodItem food;
+  const _DiscoveryBanner({required this.food});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(colors: [Color(0xFF32123E), Color(0xFF70264B)]),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('THE LOCAL FAVOURITES', style: TextStyle(
+              color: Color(0xFFFFCF78), fontSize: 10, letterSpacing: 1.5,
+              fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          const Text('Big cravings.\nHappy endings.', style: TextStyle(
+              color: Colors.white, fontSize: 25, height: 1.1, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 10),
+          Text('${food.name} · ${money(food.priceCents)}',
+              style: const TextStyle(color: Colors.white, fontSize: 12)),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
+                builder: (_) => MenuScreen(restaurantId: food.restaurantId))),
+            child: const Text('Explore menu'),
+          ),
+        ])),
+        const SizedBox(width: 12),
+        Flexible(child: FoodImage(url: food.imageUrl,
+            width: 160, height: 160, radius: 80)),
+      ]),
+    ),
+  );
 }
 
 class _RestaurantCard extends StatelessWidget {
@@ -276,7 +315,7 @@ class _RestaurantCard extends StatelessWidget {
                     const Spacer(),
                     Icon(Icons.delivery_dining, size: 14, color: FoodieitTheme.textHint),
                     const SizedBox(width: 4),
-                    Text('Free', style: Theme.of(context).textTheme.bodySmall),
+                    Text('Fee at checkout', style: Theme.of(context).textTheme.bodySmall),
                   ],
                 ),
               ],

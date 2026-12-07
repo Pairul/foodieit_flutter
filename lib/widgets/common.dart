@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../models/entities.dart';
 import '../theme/app_theme.dart';
@@ -10,7 +12,9 @@ void perform(BuildContext context, VoidCallback action) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e is StateError ? e.message.toString() : 'Unable to complete this action.'),
+          content: Text(e is StateError
+              ? e.message.toString()
+              : 'Unable to complete this action.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -26,15 +30,20 @@ Future<bool> confirmAction(BuildContext context, String message) async =>
         title: const Text('Please confirm'),
         content: Text(message),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirm')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Keep')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Confirm')),
         ],
       ),
     ) ??
     false;
 
 /// ── Feedback snackbar ───────────────────────────────────────────────────
-void showFeedback(BuildContext context, String message, {bool isError = false}) {
+void showFeedback(BuildContext context, String message,
+    {bool isError = false}) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(message),
@@ -73,7 +82,8 @@ Future<void> editForm(
 }) =>
     showDialog<void>(
       context: context,
-      builder: (_) => _EditorDialog(title: title, fields: fields, save: save, saveLabel: saveLabel),
+      builder: (_) => _EditorDialog(
+          title: title, fields: fields, save: save, saveLabel: saveLabel),
     );
 
 class _EditorDialog extends StatefulWidget {
@@ -101,7 +111,8 @@ class _EditorDialogState extends State<_EditorDialog> {
   void initState() {
     super.initState();
     controllers = {
-      for (final f in widget.fields) f.key: TextEditingController(text: f.value),
+      for (final f in widget.fields)
+        f.key: TextEditingController(text: f.value),
     };
     obscureMap = {for (final f in widget.fields) f.key: f.secret};
   }
@@ -142,19 +153,23 @@ class _EditorDialogState extends State<_EditorDialog> {
                                   icon: Icon(obscureMap[f.key]!
                                       ? Icons.visibility_off
                                       : Icons.visibility),
-                                  onPressed: () =>
-                                      setState(() => obscureMap[f.key] = !obscureMap[f.key]!),
+                                  onPressed: () => setState(() =>
+                                      obscureMap[f.key] = !obscureMap[f.key]!),
                                 )
                               : null,
                         ),
                         validator: (v) =>
-                            !f.optional && (v == null || v.trim().isEmpty) ? 'Required' : null,
+                            !f.optional && (v == null || v.trim().isEmpty)
+                                ? 'Required'
+                                : null,
                       ),
                     ),
                   if (error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(error!, style: TextStyle(color: FoodieitTheme.danger, fontSize: 13)),
+                      child: Text(error!,
+                          style: TextStyle(
+                              color: FoodieitTheme.danger, fontSize: 13)),
                     ),
                 ],
               ),
@@ -162,16 +177,21 @@ class _EditorDialogState extends State<_EditorDialog> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
           FilledButton(
             onPressed: () {
               if (!form.currentState!.validate()) return;
               try {
-                widget.save({for (final f in widget.fields) f.key: controllers[f.key]!.text});
+                widget.save({
+                  for (final f in widget.fields) f.key: controllers[f.key]!.text
+                });
                 Navigator.pop(context);
               } catch (e) {
-                setState(() => error =
-                    e is StateError ? e.message.toString() : 'Please check your details.');
+                setState(() => error = e is StateError
+                    ? e.message.toString()
+                    : 'Please check your details.');
               }
             },
             child: Text(widget.saveLabel),
@@ -218,7 +238,11 @@ class EmptyState extends StatelessWidget {
   final IconData icon;
   final String? actionLabel;
   final VoidCallback? onAction;
-  const EmptyState(this.message, {super.key, this.icon = Icons.inbox_outlined, this.actionLabel, this.onAction});
+  const EmptyState(this.message,
+      {super.key,
+      this.icon = Icons.inbox_outlined,
+      this.actionLabel,
+      this.onAction});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -236,7 +260,9 @@ class EmptyState extends StatelessWidget {
                 child: Icon(icon, size: 40, color: FoodieitTheme.primary),
               ),
               const SizedBox(height: 16),
-              Text(message, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+              Text(message,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium),
               if (actionLabel != null && onAction != null) ...[
                 const SizedBox(height: 16),
                 OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
@@ -262,7 +288,8 @@ class LoadingState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(color: FoodieitTheme.primary, strokeWidth: 3),
+              const CircularProgressIndicator(
+                  color: FoodieitTheme.primary, strokeWidth: 3),
               const SizedBox(height: 16),
               Text(message, style: Theme.of(context).textTheme.bodyMedium),
             ],
@@ -284,7 +311,8 @@ class StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = status.label;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: compact ? 3 : 5),
+      padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 12, vertical: compact ? 3 : 5),
       decoration: BoxDecoration(
         color: FoodieitTheme.statusBg(label),
         borderRadius: BorderRadius.circular(FoodieitTheme.radiusXs),
@@ -345,7 +373,8 @@ class FoodImage extends StatelessWidget {
             child: Center(
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                value: progress.cumulativeBytesLoaded / (progress.expectedTotalBytes ?? 1),
+                value: progress.cumulativeBytesLoaded /
+                    (progress.expectedTotalBytes ?? 1),
                 color: FoodieitTheme.primary,
               ),
             ),
@@ -356,13 +385,19 @@ class FoodImage extends StatelessWidget {
           height: height,
           color: FoodieitTheme.primaryLight.withValues(alpha: 0.4),
           child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(fallbackIcon, size: 32, color: FoodieitTheme.primary.withValues(alpha: 0.6)),
-                const SizedBox(height: 4),
-                Icon(Icons.broken_image_outlined, size: 18, color: FoodieitTheme.textHint),
-              ],
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(fallbackIcon,
+                      size: 32,
+                      color: FoodieitTheme.primary.withValues(alpha: 0.6)),
+                  const SizedBox(height: 4),
+                  Icon(Icons.broken_image_outlined,
+                      size: 18, color: FoodieitTheme.textHint),
+                ],
+              ),
             ),
           ),
         ),
@@ -433,7 +468,8 @@ class SectionHeader extends StatelessWidget {
                 children: [
                   Text(title, style: Theme.of(context).textTheme.titleLarge),
                   if (subtitle != null)
-                    Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+                    Text(subtitle!,
+                        style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
             ),
@@ -451,7 +487,11 @@ class SearchField extends StatelessWidget {
   final String hint;
   final ValueChanged<String> onChanged;
   final TextEditingController? controller;
-  const SearchField({super.key, required this.hint, required this.onChanged, this.controller});
+  const SearchField(
+      {super.key,
+      required this.hint,
+      required this.onChanged,
+      this.controller});
 
   @override
   Widget build(BuildContext context) => Material(
@@ -464,7 +504,8 @@ class SearchField extends StatelessWidget {
             prefixIcon: const Icon(Icons.search, color: FoodieitTheme.textHint),
             filled: true,
             fillColor: Colors.white,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(FoodieitTheme.radiusSm),
               borderSide: const BorderSide(color: FoodieitTheme.divider),
@@ -486,7 +527,8 @@ class RatingStars extends StatelessWidget {
   final double rating;
   final int max;
   final double size;
-  const RatingStars({super.key, required this.rating, this.max = 5, this.size = 16});
+  const RatingStars(
+      {super.key, required this.rating, this.max = 5, this.size = 16});
 
   @override
   Widget build(BuildContext context) {
@@ -529,7 +571,8 @@ class QuantityStepper extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _stepBtn(Icons.remove, quantity <= min, () => onChanged(quantity - 1), btnSize),
+        _stepBtn(Icons.remove, quantity <= min, () => onChanged(quantity - 1),
+            btnSize),
         Container(
           constraints: BoxConstraints(minWidth: compact ? 28 : 36),
           alignment: Alignment.center,
@@ -542,15 +585,16 @@ class QuantityStepper extends StatelessWidget {
             ),
           ),
         ),
-        _stepBtn(Icons.add, quantity >= max, () => onChanged(quantity + 1), btnSize),
+        _stepBtn(
+            Icons.add, quantity >= max, () => onChanged(quantity + 1), btnSize),
       ],
     );
   }
 
-  Widget _stepBtn(IconData icon, bool disabled, VoidCallback onTap, double size) => Material(
-        color: disabled
-            ? FoodieitTheme.divider
-            : FoodieitTheme.primaryLight,
+  Widget _stepBtn(
+          IconData icon, bool disabled, VoidCallback onTap, double size) =>
+      Material(
+        color: disabled ? FoodieitTheme.divider : FoodieitTheme.primaryLight,
         borderRadius: BorderRadius.circular(FoodieitTheme.radiusXs),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -558,7 +602,10 @@ class QuantityStepper extends StatelessWidget {
           child: SizedBox(
             width: size,
             height: size,
-            child: Icon(icon, size: compact ? 16 : 20, color: disabled ? FoodieitTheme.textHint : FoodieitTheme.primary),
+            child: Icon(icon,
+                size: compact ? 16 : 20,
+                color:
+                    disabled ? FoodieitTheme.textHint : FoodieitTheme.primary),
           ),
         ),
       );
@@ -597,10 +644,12 @@ class StatCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: (color ?? FoodieitTheme.primary).withValues(alpha: 0.12),
+                    color: (color ?? FoodieitTheme.primary)
+                        .withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(FoodieitTheme.radiusXs),
                   ),
-                  child: Icon(icon, size: 20, color: color ?? FoodieitTheme.primary),
+                  child: Icon(icon,
+                      size: 20, color: color ?? FoodieitTheme.primary),
                 ),
                 const Spacer(),
                 Text(value, style: Theme.of(context).textTheme.headlineSmall),
@@ -701,7 +750,10 @@ class PromoBanner extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [(color ?? FoodieitTheme.primary), (color ?? FoodieitTheme.primaryDark)],
+              colors: [
+                (color ?? FoodieitTheme.primary),
+                (color ?? FoodieitTheme.primaryDark)
+              ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -715,9 +767,13 @@ class PromoBanner extends StatelessWidget {
                   children: [
                     Text(title,
                         style: const TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white)),
                     const SizedBox(height: 4),
-                    Text(subtitle, style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                    Text(subtitle,
+                        style: const TextStyle(
+                            fontSize: 13, color: Colors.white70)),
                   ],
                 ),
               ),

@@ -1,3 +1,5 @@
+// Keep the Material import compatible with Flutter 3.22+; material_ui is not a dependency.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import '../models/entities.dart';
 import '../services/app_scope.dart';
@@ -39,7 +41,9 @@ class _AuthScreenState extends State<AuthScreen> {
       } catch (e) {
         if (mounted) {
           setState(() => loading = false);
-          showFeedback(context, e is StateError ? e.message.toString() : 'Invalid login details.', isError: true);
+          showFeedback(context,
+              e is StateError ? e.message.toString() : 'Invalid login details.',
+              isError: true);
         }
       }
     });
@@ -50,9 +54,11 @@ class _AuthScreenState extends State<AuthScreen> {
 
     if (role == Role.rider) {
       // Rider registration uses the full application form
-      Navigator.push(context, MaterialPageRoute<void>(
-        builder: (_) => const _RiderRegistrationScreen(),
-      ));
+      Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => const _RiderRegistrationScreen(),
+          ));
       return;
     }
 
@@ -97,12 +103,14 @@ class _AuthScreenState extends State<AuthScreen> {
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
                         color: FoodieitTheme.primary,
-                        borderRadius: BorderRadius.circular(FoodieitTheme.radiusXl),
+                        borderRadius:
+                            BorderRadius.circular(FoodieitTheme.radiusXl),
                         boxShadow: FoodieitTheme.shadowMd,
                       ),
                       child: const Column(
                         children: [
-                          Icon(Icons.restaurant_menu, size: 48, color: Colors.white),
+                          Icon(Icons.restaurant_menu,
+                              size: 48, color: Colors.white),
                           SizedBox(height: 8),
                           Text('Foodieit',
                               style: TextStyle(
@@ -112,12 +120,12 @@ class _AuthScreenState extends State<AuthScreen> {
                                   letterSpacing: -0.5)),
                           SizedBox(height: 4),
                           Text('Good food. Your doorstep.',
-                              style: TextStyle(fontSize: 14, color: Colors.white70)),
+                              style: TextStyle(
+                                  fontSize: 14, color: Colors.white70)),
                         ],
                       ),
                     ),
                     const SizedBox(height: 32),
-
                     BrandedCard(
                       padding: const EdgeInsets.all(24),
                       shadow: FoodieitTheme.shadowMd,
@@ -137,8 +145,9 @@ class _AuthScreenState extends State<AuthScreen> {
                               prefixIcon: Icon(Icons.person_outline),
                             ),
                             textInputAction: TextInputAction.next,
-                            validator: (v) =>
-                                v == null || v.trim().isEmpty ? 'Enter your login' : null,
+                            validator: (v) => v == null || v.trim().isEmpty
+                                ? 'Enter your login'
+                                : null,
                           ),
                           const SizedBox(height: 14),
                           TextFormField(
@@ -148,14 +157,18 @@ class _AuthScreenState extends State<AuthScreen> {
                               labelText: 'Password',
                               prefixIcon: const Icon(Icons.lock_outline),
                               suffixIcon: IconButton(
-                                onPressed: () => setState(() => obscure = !obscure),
-                                icon: Icon(obscure ? Icons.visibility : Icons.visibility_off),
+                                onPressed: () =>
+                                    setState(() => obscure = !obscure),
+                                icon: Icon(obscure
+                                    ? Icons.visibility
+                                    : Icons.visibility_off),
                               ),
                             ),
                             textInputAction: TextInputAction.done,
                             onFieldSubmitted: (_) => _signIn(),
-                            validator: (v) =>
-                                v == null || v.isEmpty ? 'Enter your password' : null,
+                            validator: (v) => v == null || v.isEmpty
+                                ? 'Enter your password'
+                                : null,
                           ),
                           const SizedBox(height: 24),
                           FilledButton(
@@ -173,7 +186,6 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-
                     Text('New to Foodieit?',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall),
@@ -189,33 +201,41 @@ class _AuthScreenState extends State<AuthScreen> {
                       icon: const Icon(Icons.delivery_dining_outlined),
                       label: const Text('Register as a rider'),
                     ),
-
                     const SizedBox(height: 28),
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: FoodieitTheme.warningBg,
-                        borderRadius: BorderRadius.circular(FoodieitTheme.radiusSm),
-                        border: Border.all(color: FoodieitTheme.warning.withValues(alpha: 0.2)),
+                        borderRadius:
+                            BorderRadius.circular(FoodieitTheme.radiusSm),
+                        border: Border.all(
+                            color:
+                                FoodieitTheme.warning.withValues(alpha: 0.2)),
                       ),
                       child: Column(
                         children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.info_outline, size: 16, color: FoodieitTheme.warning),
+                              Icon(Icons.info_outline,
+                                  size: 16, color: FoodieitTheme.warning),
                               const SizedBox(width: 6),
-                              Text('SIMULATOR DEMO - local data resets on restart',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: FoodieitTheme.warning)),
+                              Flexible(
+                                  child: Text(
+                                      'SIMULATOR DEMO - local data resets on restart',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: FoodieitTheme.warning))),
                             ],
                           ),
                           const SizedBox(height: 10),
                           const SelectableText(
                             'Admin: admin 123 / admin@example\nCustomer: customer@example.com / Customer123!\nRider: rider@example.com / Rider123!',
-                            style: TextStyle(fontSize: 12, color: FoodieitTheme.textSecondary),
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: FoodieitTheme.textSecondary),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -236,7 +256,8 @@ class _AuthScreenState extends State<AuthScreen> {
 class _RiderRegistrationScreen extends StatefulWidget {
   const _RiderRegistrationScreen();
   @override
-  State<_RiderRegistrationScreen> createState() => _RiderRegistrationScreenState();
+  State<_RiderRegistrationScreen> createState() =>
+      _RiderRegistrationScreenState();
 }
 
 class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
@@ -254,8 +275,14 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
 
   @override
   void dispose() {
-    name.dispose(); email.dispose(); phone.dispose(); password.dispose();
-    regNumber.dispose(); vehicleMake.dispose(); vehicleModel.dispose(); vehicleColor.dispose();
+    name.dispose();
+    email.dispose();
+    phone.dispose();
+    password.dispose();
+    regNumber.dispose();
+    vehicleMake.dispose();
+    vehicleModel.dispose();
+    vehicleColor.dispose();
     super.dispose();
   }
 
@@ -276,13 +303,16 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
           vehicleColor: vehicleColor.text,
         );
         if (mounted) {
-          showFeedback(context, 'Application submitted! Upload your documents next.');
+          showFeedback(
+              context, 'Application submitted! Upload your documents next.');
           Navigator.pop(context);
         }
       } catch (e) {
         if (mounted) {
           setState(() => loading = false);
-          showFeedback(context, e is StateError ? e.message.toString() : 'Registration failed.', isError: true);
+          showFeedback(context,
+              e is StateError ? e.message.toString() : 'Registration failed.',
+              isError: true);
         }
       }
     });
@@ -307,11 +337,15 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
               children: [
                 Icon(Icons.info_outline, size: 16, color: FoodieitTheme.info),
                 const SizedBox(width: 8),
-                Expanded(child: Text(
+                Expanded(
+                    child: Text(
                   'New rider accounts start with Pending Approval status. '
                   'You can log in while pending to upload documents and check your status. '
                   'Only approved riders with valid documents can accept delivery jobs.',
-                  style: TextStyle(fontSize: 12, color: FoodieitTheme.info, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: FoodieitTheme.info,
+                      fontWeight: FontWeight.w600),
                 )),
               ],
             ),
@@ -325,26 +359,36 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Personal Information', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Personal Information',
+                      style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: name,
-                    decoration: const InputDecoration(labelText: 'Full name', prefixIcon: Icon(Icons.person)),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    decoration: const InputDecoration(
+                        labelText: 'Full name', prefixIcon: Icon(Icons.person)),
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'Required' : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: email,
-                    decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email)),
+                    decoration: const InputDecoration(
+                        labelText: 'Email', prefixIcon: Icon(Icons.email)),
                     keyboardType: TextInputType.emailAddress,
-                    validator: (v) => v == null || !v.contains('@') ? 'Valid email required' : null,
+                    validator: (v) => v == null || !v.contains('@')
+                        ? 'Valid email required'
+                        : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: phone,
-                    decoration: const InputDecoration(labelText: 'Phone number', prefixIcon: Icon(Icons.phone)),
+                    decoration: const InputDecoration(
+                        labelText: 'Phone number',
+                        prefixIcon: Icon(Icons.phone)),
                     keyboardType: TextInputType.phone,
-                    validator: (v) => v == null || v.trim().length < 7 ? 'Valid phone required' : null,
+                    validator: (v) => v == null || v.trim().length < 7
+                        ? 'Valid phone required'
+                        : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -355,33 +399,43 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
                       prefixIcon: const Icon(Icons.lock),
                       suffixIcon: IconButton(
                         onPressed: () => setState(() => obscure = !obscure),
-                        icon: Icon(obscure ? Icons.visibility : Icons.visibility_off),
+                        icon: Icon(
+                            obscure ? Icons.visibility : Icons.visibility_off),
                       ),
                     ),
-                    validator: (v) => v == null || v.length < 8 ? 'Minimum 8 characters' : null,
+                    validator: (v) => v == null || v.length < 8
+                        ? 'Minimum 8 characters'
+                        : null,
                   ),
                   const SizedBox(height: 24),
-
-                  Text('Vehicle Information', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Vehicle Information',
+                      style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: regNumber,
-                    decoration: const InputDecoration(labelText: 'Motorcycle registration number', prefixIcon: Icon(Icons.motorcycle)),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    decoration: const InputDecoration(
+                        labelText: 'Motorcycle registration number',
+                        prefixIcon: Icon(Icons.motorcycle)),
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'Required' : null,
                   ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Expanded(child: TextFormField(
+                      Expanded(
+                          child: TextFormField(
                         controller: vehicleMake,
                         decoration: const InputDecoration(labelText: 'Make'),
-                        validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? 'Required' : null,
                       )),
                       const SizedBox(width: 12),
-                      Expanded(child: TextFormField(
+                      Expanded(
+                          child: TextFormField(
                         controller: vehicleModel,
                         decoration: const InputDecoration(labelText: 'Model'),
-                        validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                        validator: (v) =>
+                            v == null || v.trim().isEmpty ? 'Required' : null,
                       )),
                     ],
                   ),
@@ -389,11 +443,12 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
                   TextFormField(
                     controller: vehicleColor,
                     decoration: const InputDecoration(labelText: 'Color'),
-                    validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'Required' : null,
                   ),
                   const SizedBox(height: 24),
-
-                  Text('Documents', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Documents',
+                      style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 4),
                   Text('After registration, you will be able to upload:',
                       style: Theme.of(context).textTheme.bodySmall),
@@ -403,18 +458,23 @@ class _RiderRegistrationScreenState extends State<_RiderRegistrationScreen> {
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Row(
                         children: [
-                          Icon(type.icon, size: 16, color: FoodieitTheme.primary),
+                          Icon(type.icon,
+                              size: 16, color: FoodieitTheme.primary),
                           const SizedBox(width: 8),
-                          Text(type.label, style: Theme.of(context).textTheme.bodySmall),
+                          Text(type.label,
+                              style: Theme.of(context).textTheme.bodySmall),
                         ],
                       ),
                     ),
                   const SizedBox(height: 24),
-
                   FilledButton(
                     onPressed: loading ? null : _submit,
                     child: loading
-                        ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            height: 22,
+                            width: 22,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
                         : const Text('Submit application'),
                   ),
                 ],

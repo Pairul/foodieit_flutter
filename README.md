@@ -8,6 +8,25 @@ This is a complete **local simulator/demo implementation** using Flutter Materia
 
 ## Demo logins
 
+Checkout supports cash on delivery, credit/debit card, FPX online banking and
+e-wallet selection. Card, banking and wallet payments are simulated: no payment
+credentials are collected and no money is charged. Cash is recorded as due on
+delivery. The chosen method and status appear in confirmation and order history;
+drafts retain the selection. Orders use the existing in-memory demo storage.
+Real payments require a backend and a payment-provider integration.
+
+The customer home uses a food discovery banner, circular cuisine filters,
+restaurant/dish search and a top-rated sort. Checkout keeps the total and order
+action visible in a fixed bottom bar.
+
+Validate the payment flow with `flutter test test/payment_test.dart`, run the
+full suite with `flutter test`, and run static checks with `flutter analyze`.
+
+Keep the `package:flutter/material.dart` imports. This project supports Flutter
+3.22+ and does not depend on `material_ui`; replacing only the import breaks
+widget resolution. Import-level compatibility comments silence that specific
+deprecation notice on newer SDKs while preserving other analyzer checks.
+
 | Role | Login identifier | Password |
 |---|---|---|
 | Admin | `admin 123` | `admin@example` |
