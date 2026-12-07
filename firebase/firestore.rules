@@ -86,10 +86,28 @@ service cloud.firestore {
                      (isRider() && (resource.data.riderId == request.auth.uid ||
                                     resource.data.riderId == null));
 
-      // Rider assignments are made by trusted order operations.
+      function hasAcceptanceMessage(rider) {
+        let message = getAfter(/databases/$(database)/documents/orders/$(orderId)/chats/$(rider)/messages/accepted).data;
+        return message.senderId == 'system' && message.createdAt == request.time;
+      }
+
+      function acceptsDelivery() {
+        let rider = request.auth.uid;
+        return resource.data.riderId == null &&
+          resource.data.customerId != rider &&
+          resource.data.status in ['placed', 'updated'] &&
+          request.resource.data.riderId == rider &&
+          request.resource.data.status == 'assigned' &&
+          request.resource.data.revision == resource.data.get('revision', 0) + 1 &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['riderId', 'status', 'revision']) &&
+          hasAcceptanceMessage(rider);
+      }
+
+      // Customer-created orders start without an assigned rider.
       allow create: if isCustomer() &&
                        request.resource.data.customerId == request.auth.uid &&
-                       request.resource.data.get('riderId', null) == null &&
+                       request.resource.data.riderId == null &&
                        request.resource.data.status in ['draft', 'placed'];
 
       // Customers can update their own draft/placed orders
@@ -102,9 +120,12 @@ service cloud.firestore {
                         request.resource.data.diff(resource.data).affectedKeys()
                           .hasOnly(['lines', 'address', 'status', 'revision', 'deliveryPoint', 'financials'])) ||
                        (isApprovedRider() &&
-                        resource.data.riderId == request.auth.uid &&
-                        request.resource.data.diff(resource.data).affectedKeys()
-                          .hasOnly(['status', 'revision']));
+                        (acceptsDelivery() ||
+                         (resource.data.riderId == request.auth.uid &&
+                          ((resource.data.status == 'assigned' && request.resource.data.status == 'pickedUp') ||
+                           (resource.data.status == 'pickedUp' && request.resource.data.status == 'delivered')) &&
+                          request.resource.data.diff(resource.data).affectedKeys()
+                            .hasOnly(['status', 'revision']))));
 
       // Only admins can delete orders
       allow delete: if isAdmin();
@@ -121,12 +142,25 @@ service cloud.firestore {
              (isRider() && request.auth.uid == riderId));
         }
 
-        allow read: if isParticipant(delivery());
-        allow create: if isParticipant(delivery()) &&
-          delivery().status in ['assigned', 'pickedUp'] &&
+        function isAcceptanceMessage() {
+          let after = getAfter(/databases/$(database)/documents/orders/$(orderId)).data;
+          return messageId == 'accepted' &&
+            isApprovedRider() && riderId == request.auth.uid &&
+            delivery().riderId == null && delivery().status in ['placed', 'updated'] &&
+            after.riderId == riderId && after.status == 'assigned' &&
+            request.resource.data.senderId == 'system' &&
+            request.resource.data.text == 'Your rider accepted the order. You can chat here about your delivery.';
+        }
+
+        allow read: if isAdmin() || isParticipant(delivery());
+        allow create: if
+          ((messageId == 'accepted' && isAcceptanceMessage()) ||
+           (messageId != 'accepted' && isParticipant(delivery()) &&
+            delivery().status in ['assigned', 'pickedUp'] &&
+            request.auth.uid != 'system' &&
+            request.resource.data.senderId == request.auth.uid)) &&
           request.resource.data.keys().hasAll(['senderId', 'text', 'createdAt']) &&
           request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt']) &&
-          request.resource.data.senderId == request.auth.uid &&
           request.resource.data.text is string &&
           request.resource.data.text.size() <= 500 &&
           request.resource.data.text.matches('(?s).*[^\\s].*') &&

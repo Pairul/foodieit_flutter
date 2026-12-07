@@ -326,18 +326,19 @@ the Firebase inbox.
    and initialize Firestore.
 2. Deploy the Firestore rules in this directory to that project. From
    `firebase/`, run `firebase deploy --only firestore:rules --project PROJECT_ID`.
-3. Create two Email/Password accounts in Firebase Authentication. In Firestore,
-   create `users/CUSTOMER_UID` with `role: "customer"` and
-   `users/RIDER_UID` with `role: "rider"`. Use the Firebase Auth UIDs as the
-   document IDs.
-4. For a test delivery, create an `orders` document through the Firebase
-   console with string fields `customerId: CUSTOMER_UID`,
-   `riderId: RIDER_UID`, and `status: "assigned"`. Set `createdAt` to a
-   Firestore timestamp. A trusted order service can populate these same
-   fields for real deliveries.
-5. Build from the repository root using the Firebase Android app
-   configuration values. Install the APK on both phones and sign in as
-   the customer on one and the rider on the other.
+3. Create customer, rider, and admin Email/Password accounts in Firebase
+   Authentication. In Firestore, create a `users/{uid}` document for each,
+   using the Firebase Auth UID. Set `role` to `customer`, `rider`, or `admin`.
+   Set the rider's `riderApprovalStatus` to `approved` through the console
+   or the rider approval workflow.
+4. For a test delivery, create an `orders` document in the Firebase console
+   with `customerId: CUSTOMER_UID`, `riderId: null`, `status: "placed"`,
+   `revision: 1`, and a Firestore timestamp for `createdAt`. To use
+   `placeOrder`, deploy the updated function so new orders include the
+   explicit null rider ID. Backfill that field on older unassigned orders
+   that omit it so they appear in the rider's available list.
+5. Build from the repository root using the Firebase Android app configuration
+   values. Use the same project for all three sessions.
 
    ```powershell
    flutter build apk --debug `
@@ -348,10 +349,14 @@ the Firebase inbox.
      --dart-define=FIREBASE_PROJECT_ID=YOUR_PROJECT_ID
    ```
 
-6. Open the same order on both phones and send a message in each direction.
-   Change the order status to `delivered` and verify both phones can read
-   the existing conversation and the composer closes.
+6. From the rider account, accept the delivery under **Available orders**.
+   Check that the customer sees the same order and the automatic acceptance
+   message. Send a message in both directions and open **Monitor conversation**
+   from the admin account to see all messages as they arrive.
+7. Verify that a second approved rider cannot claim the same order and that
+   an unrelated customer cannot open the conversation. Set the order status
+   to `delivered` and verify the history remains readable while sending closes.
 
-Messaging is available for assigned and picked-up deliveries. Firestore rules
-restrict each conversation to the customer and the currently assigned rider
-and reject client-supplied sender IDs that differ from the signed-in UID.
+The order assignment and automatic message are written in one Firestore batch.
+The rider can send during assigned and picked-up deliveries. The admin monitor
+has read access, and only the customer and current rider can send messages.

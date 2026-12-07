@@ -271,6 +271,7 @@ exports.placeOrder = functions.https.onCall(async (request) => {
     id: orderRef.id,
     customerId: uid,
     customerName: caller.name,
+    riderId: null,
     restaurantId,
     restaurantName: restaurant.name,
     status: 'placed',

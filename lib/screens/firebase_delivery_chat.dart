@@ -200,15 +200,17 @@ class _DeliveryInboxState extends State<_DeliveryInbox> {
             if (!profile.hasData)
               return const Center(child: CircularProgressIndicator());
             final role = profile.data!.data()?['role'];
-            if (role != 'customer' && role != 'rider') {
+            if (role != 'customer' && role != 'rider' && role != 'admin') {
               return const Center(
-                  child: Text('A customer or rider profile is required.'));
+                  child:
+                      Text('A customer, rider, or admin profile is required.'));
             }
-            final isCustomer = role == 'customer';
             return _OrderChats(
               key: ValueKey(role),
               uid: widget.uid,
-              isCustomer: isCustomer,
+              role: role as String,
+              canAccept:
+                  profile.data!.data()?['riderApprovalStatus'] == 'approved',
             );
           },
         ),
@@ -216,63 +218,160 @@ class _DeliveryInboxState extends State<_DeliveryInbox> {
 }
 
 class _OrderChats extends StatefulWidget {
-  const _OrderChats({super.key, required this.uid, required this.isCustomer});
+  const _OrderChats({
+    super.key,
+    required this.uid,
+    required this.role,
+    required this.canAccept,
+  });
+
   final String uid;
-  final bool isCustomer;
+  final String role;
+  final bool canAccept;
 
   @override
   State<_OrderChats> createState() => _OrderChatsState();
 }
 
 class _OrderChatsState extends State<_OrderChats> {
-  late final _orders = FirebaseFirestore.instance
-      .collection('orders')
-      .where(widget.isCustomer ? 'customerId' : 'riderId',
-          isEqualTo: widget.uid)
-      .snapshots();
+  final _collection = FirebaseFirestore.instance.collection('orders');
+  late final _orders = switch (widget.role) {
+    'admin' => _collection.snapshots(),
+    'customer' =>
+      _collection.where('customerId', isEqualTo: widget.uid).snapshots(),
+    _ => _collection.where('riderId', isEqualTo: widget.uid).snapshots(),
+  };
+  late final _available =
+      _collection.where('riderId', isNull: true).snapshots();
+  final _accepting = <String>{};
+
+  void _openChat(DocumentReference<_Data> order, String riderId) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => _Conversation(
+        order: order,
+        riderId: riderId,
+        uid: widget.uid,
+        monitor: widget.role == 'admin',
+      ),
+    ));
+  }
+
+  Future<void> _accept(QueryDocumentSnapshot<_Data> order) async {
+    if (_accepting.contains(order.id)) return;
+    setState(() => _accepting.add(order.id));
+    final batch = FirebaseFirestore.instance.batch();
+    batch.update(order.reference, {
+      'riderId': widget.uid,
+      'status': 'assigned',
+      'revision': FieldValue.increment(1),
+    });
+    batch.set(
+      order.reference
+          .collection('chats')
+          .doc(widget.uid)
+          .collection('messages')
+          .doc('accepted'),
+      {
+        'senderId': 'system',
+        'text':
+            'Your rider accepted the order. You can chat here about your delivery.',
+        'createdAt': FieldValue.serverTimestamp(),
+      },
+    );
+    try {
+      await batch.commit();
+      if (mounted) _openChat(order.reference, widget.uid);
+    } on FirebaseException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Could not accept this order. Check whether it is still available and try again.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _accepting.remove(order.id));
+    }
+  }
+
+  int _orderTime(QueryDocumentSnapshot<_Data> order) {
+    final timestamp = order.data()['placedAt'] ?? order.data()['createdAt'];
+    return timestamp is Timestamp ? timestamp.millisecondsSinceEpoch : 0;
+  }
 
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<_Data>>(
         stream: _orders,
         builder: (context, snapshot) {
-          if (snapshot.hasError)
+          if (snapshot.hasError) {
             return const Center(child: Text('Could not load your deliveries.'));
-          if (!snapshot.hasData)
+          }
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           final orders = snapshot.data!.docs
               .where((order) => order.data()['riderId'] is String)
               .toList()
-            ..sort((a, b) {
-              final aTime = a.data()['createdAt'];
-              final bTime = b.data()['createdAt'];
-              final aMillis =
-                  aTime is Timestamp ? aTime.millisecondsSinceEpoch : 0;
-              final bMillis =
-                  bTime is Timestamp ? bTime.millisecondsSinceEpoch : 0;
-              return bMillis.compareTo(aMillis);
-            });
-          if (orders.isEmpty)
-            return const Center(
-                child: Text('Chats appear when a rider is assigned.'));
-          return ListView.builder(
-            itemCount: orders.length,
-            itemBuilder: (context, index) {
-              final order = orders[index];
-              return ListTile(
-                leading: const Icon(Icons.chat_bubble_outline),
-                title: Text('Order #${order.id}'),
-                subtitle: Text(widget.isCustomer
-                    ? 'Chat with rider'
-                    : 'Chat with customer'),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => _Conversation(
-                    order: order.reference,
-                    riderId: order.data()['riderId'] as String,
-                    uid: widget.uid,
-                  ),
-                )),
-              );
-            },
+            ..sort((a, b) => _orderTime(b).compareTo(_orderTime(a)));
+          return ListView(
+            children: [
+              if (widget.role == 'rider' && widget.canAccept)
+                StreamBuilder<QuerySnapshot<_Data>>(
+                  stream: _available,
+                  builder: (context, available) {
+                    if (available.hasError) {
+                      return const ListTile(
+                          title: Text('Could not load available orders.'));
+                    }
+                    if (!available.hasData)
+                      return const LinearProgressIndicator();
+                    final jobs = available.data!.docs.where((order) {
+                      final status = order.data()['status'];
+                      return (status == 'placed' || status == 'updated') &&
+                          order.data()['customerId'] != widget.uid;
+                    }).toList()
+                      ..sort((a, b) => _orderTime(b).compareTo(_orderTime(a)));
+                    return Column(
+                      children: [
+                        const ListTile(title: Text('Available orders')),
+                        if (jobs.isEmpty)
+                          const ListTile(
+                              subtitle: Text('No orders available.')),
+                        for (final order in jobs)
+                          ListTile(
+                            title: Text('Order #${order.id}'),
+                            subtitle: Text(
+                                order.data()['restaurantName'] as String? ??
+                                    'Delivery'),
+                            trailing: FilledButton.tonal(
+                              onPressed: _accepting.contains(order.id)
+                                  ? null
+                                  : () => _accept(order),
+                              child: Text(_accepting.contains(order.id)
+                                  ? 'Accepting?'
+                                  : 'Accept order'),
+                            ),
+                          ),
+                        const Divider(),
+                      ],
+                    );
+                  },
+                ),
+              if (orders.isEmpty)
+                const ListTile(
+                    title: Text('Chats appear when a rider accepts an order.')),
+              for (final order in orders)
+                ListTile(
+                  leading: const Icon(Icons.chat_bubble_outline),
+                  title: Text('Order #${order.id}'),
+                  subtitle: Text(switch (widget.role) {
+                    'admin' => 'Monitor conversation',
+                    'customer' => 'Chat with rider',
+                    _ => 'Chat with customer',
+                  }),
+                  onTap: () => _openChat(
+                      order.reference, order.data()['riderId'] as String),
+                ),
+            ],
           );
         },
       );
@@ -280,10 +379,14 @@ class _OrderChatsState extends State<_OrderChats> {
 
 class _Conversation extends StatefulWidget {
   const _Conversation(
-      {required this.order, required this.riderId, required this.uid});
+      {required this.order,
+      required this.riderId,
+      required this.uid,
+      required this.monitor});
   final DocumentReference<_Data> order;
   final String riderId;
   final String uid;
+  final bool monitor;
 
   @override
   State<_Conversation> createState() => _ConversationState();
@@ -341,13 +444,15 @@ class _ConversationState extends State<_Conversation> {
               if (order.hasError ||
                   data == null ||
                   data['riderId'] != widget.riderId ||
-                  (data['customerId'] != widget.uid &&
+                  (!widget.monitor &&
+                      data['customerId'] != widget.uid &&
                       data['riderId'] != widget.uid)) {
                 return const Center(
                     child: Text('Chat is unavailable for this delivery.'));
               }
-              final canSend =
-                  data['status'] == 'assigned' || data['status'] == 'pickedUp';
+              final canSend = !widget.monitor &&
+                  (data['status'] == 'assigned' ||
+                      data['status'] == 'pickedUp');
               return Column(
                 children: [
                   Expanded(
@@ -369,13 +474,23 @@ class _ConversationState extends State<_Conversation> {
                           itemCount: messages.length,
                           itemBuilder: (context, index) {
                             final message = messages[index];
-                            final sent =
-                                message.data()['senderId'] == widget.uid;
+                            final sender = message.data()['senderId'];
+                            final automated = sender == 'system';
+                            final sent = sender == widget.uid;
+                            final label = automated
+                                ? 'Automatic update'
+                                : sender == widget.riderId
+                                    ? 'Rider'
+                                    : 'Customer';
                             final colors = Theme.of(context).colorScheme;
                             return Align(
-                              alignment: sent
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
+                              alignment: automated
+                                  ? Alignment.center
+                                  : (sent ||
+                                          (widget.monitor &&
+                                              sender == widget.riderId))
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
                               child: Container(
                                 constraints:
                                     const BoxConstraints(maxWidth: 320),
@@ -387,7 +502,18 @@ class _ConversationState extends State<_Conversation> {
                                       : colors.surfaceContainerHighest,
                                   borderRadius: BorderRadius.circular(16),
                                 ),
-                                child: Text(message.data()['text'] as String),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (automated || widget.monitor)
+                                      Text(label,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall),
+                                    Text(message.data()['text'] as String),
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -430,9 +556,12 @@ class _ConversationState extends State<_Conversation> {
                       ),
                     )
                   else
-                    const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('This delivery chat is closed.')),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(widget.monitor
+                          ? 'Read-only monitoring'
+                          : 'This delivery chat is closed.'),
+                    ),
                 ],
               );
             },
