@@ -1136,7 +1136,7 @@ class AppStore extends ChangeNotifier {
         deliveryFeeCents: quote.deliveryFeeCents,
         riderPayoutCents: quote.riderPayoutCents,
         foodSubtotalCents: foodSubtotal,
-        commissionRatePercent: commissionConfig.commissionRatePercent.round(),
+        commissionRatePercent: commissionConfig.commissionRatePercent,
         commissionCents: commission,
         restaurantNetCents: foodSubtotal - commission,
         totalCents: foodSubtotal + quote.deliveryFeeCents,
@@ -1162,7 +1162,7 @@ class AppStore extends ChangeNotifier {
         deliveryFeeCents: demoFee,
         riderPayoutCents: 300,
         foodSubtotalCents: foodSubtotal,
-        commissionRatePercent: commissionConfig.commissionRatePercent.round(),
+        commissionRatePercent: commissionConfig.commissionRatePercent,
         commissionCents: commission,
         restaurantNetCents: foodSubtotal - commission,
         totalCents: foodSubtotal + demoFee,
@@ -1230,7 +1230,7 @@ class AppStore extends ChangeNotifier {
         deliveryFeeCents: quote.deliveryFeeCents,
         riderPayoutCents: quote.riderPayoutCents,
         foodSubtotalCents: foodSubtotal,
-        commissionRatePercent: commissionConfig.commissionRatePercent.round(),
+        commissionRatePercent: commissionConfig.commissionRatePercent,
         commissionCents: commission,
         restaurantNetCents: foodSubtotal - commission,
         totalCents: foodSubtotal + quote.deliveryFeeCents,
@@ -1256,7 +1256,7 @@ class AppStore extends ChangeNotifier {
         deliveryFeeCents: 500,
         riderPayoutCents: 300,
         foodSubtotalCents: foodSubtotal,
-        commissionRatePercent: commissionConfig.commissionRatePercent.round(),
+        commissionRatePercent: commissionConfig.commissionRatePercent,
         commissionCents: commission,
         restaurantNetCents: foodSubtotal - commission,
         totalCents: foodSubtotal + 500,
@@ -1369,14 +1369,37 @@ class AppStore extends ChangeNotifier {
 
   void updateDeliveryPricing(DeliveryPricingConfig config) {
     _admin();
+    _validatePricing(config, commissionConfig);
     deliveryPricing = config;
     notifyListeners();
   }
 
   void updateCommissionConfig(CommissionConfig config) {
     _admin();
+    _validatePricing(deliveryPricing, config);
     commissionConfig = config;
     notifyListeners();
+  }
+
+  void updatePricingSettings(DeliveryPricingConfig delivery, CommissionConfig commission) {
+    _admin();
+    _validatePricing(delivery, commission);
+    deliveryPricing = delivery;
+    commissionConfig = commission;
+    notifyListeners();
+  }
+
+  void _validatePricing(DeliveryPricingConfig p, CommissionConfig c) {
+    _check([p.baseFeeCents, p.perKmRateCents, p.minFeeCents,
+      p.riderPayoutBaseCents, p.riderPayoutPerKmCents].every((v) => v >= 0),
+      'Fees and rider payouts cannot be negative.');
+    _check(p.roundingUnitCents > 0, 'Rounding unit must be at least RM0.01.');
+    _check(p.maxServiceRangeKm.isFinite && p.maxServiceRangeKm > 0,
+      'Maximum service range must be a positive number.');
+    _check(p.riderPayoutPercentage.isFinite && p.riderPayoutPercentage >= 0 &&
+      p.riderPayoutPercentage <= 1, 'Rider payout percentage must be between 0 and 100.');
+    _check(c.commissionRatePercent.isFinite && c.commissionRatePercent >= 0 &&
+      c.commissionRatePercent <= 100, 'Commission rate must be between 0 and 100.');
   }
 
   // ═══════════════════════════════════════════════════════════════════════

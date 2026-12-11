@@ -657,6 +657,7 @@ class AdminPricingScreen extends StatefulWidget {
 }
 
 class _AdminPricingScreenState extends State<AdminPricingScreen> {
+  bool initialized = false;
   late TextEditingController baseFee;
   late TextEditingController perKm;
   late TextEditingController minFee;
@@ -668,20 +669,22 @@ class _AdminPricingScreenState extends State<AdminPricingScreen> {
   late TextEditingController commissionRate;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (initialized) return;
+    initialized = true;
     final store = AppScope.of(context);
     final p = store.deliveryPricing;
     final c = store.commissionConfig;
     baseFee = TextEditingController(text: (p.baseFeeCents / 100).toStringAsFixed(2));
     perKm = TextEditingController(text: (p.perKmRateCents / 100).toStringAsFixed(2));
     minFee = TextEditingController(text: (p.minFeeCents / 100).toStringAsFixed(2));
-    maxRange = TextEditingController(text: p.maxServiceRangeKm.toStringAsFixed(1));
+    maxRange = TextEditingController(text: p.maxServiceRangeKm.toString());
     rounding = TextEditingController(text: (p.roundingUnitCents / 100).toStringAsFixed(2));
     riderBase = TextEditingController(text: (p.riderPayoutBaseCents / 100).toStringAsFixed(2));
     riderPerKm = TextEditingController(text: (p.riderPayoutPerKmCents / 100).toStringAsFixed(2));
-    riderPct = TextEditingController(text: (p.riderPayoutPercentage * 100).toStringAsFixed(0));
-    commissionRate = TextEditingController(text: c.commissionRatePercent.toStringAsFixed(1));
+    riderPct = TextEditingController(text: (p.riderPayoutPercentage * 100).toString());
+    commissionRate = TextEditingController(text: c.commissionRatePercent.toString());
   }
 
   @override
@@ -776,25 +779,35 @@ class _AdminPricingScreenState extends State<AdminPricingScreen> {
     final store = AppScope.of(context);
     try {
       final p = DeliveryPricingConfig(
-        baseFeeCents: (double.parse(baseFee.text) * 100).round(),
-        perKmRateCents: (double.parse(perKm.text) * 100).round(),
-        minFeeCents: (double.parse(minFee.text) * 100).round(),
+        baseFeeCents: _money(baseFee.text, 'Base fee'),
+        perKmRateCents: _money(perKm.text, 'Rate per km'),
+        minFeeCents: _money(minFee.text, 'Minimum fee'),
         maxServiceRangeKm: double.parse(maxRange.text),
-        roundingUnitCents: (double.parse(rounding.text) * 100).round(),
-        riderPayoutBaseCents: (double.parse(riderBase.text) * 100).round(),
-        riderPayoutPerKmCents: (double.parse(riderPerKm.text) * 100).round(),
+        roundingUnitCents: _money(rounding.text, 'Rounding unit'),
+        riderPayoutBaseCents: _money(riderBase.text, 'Base payout'),
+        riderPayoutPerKmCents: _money(riderPerKm.text, 'Payout per km'),
         riderPayoutPercentage: double.parse(riderPct.text) / 100,
       );
       final c = CommissionConfig(
         commissionRatePercent: double.parse(commissionRate.text),
-        discountsReduceBase: true,
+        discountsReduceBase: store.commissionConfig.discountsReduceBase,
       );
-      store.updateDeliveryPricing(p);
-      store.updateCommissionConfig(c);
+      store.updatePricingSettings(p, c);
       showFeedback(context, 'Pricing settings saved');
     } catch (e) {
-      showFeedback(context, 'Invalid values. Please check your input.', isError: true);
+      showFeedback(context, e is StateError ? e.message.toString()
+          : 'Enter valid numbers in every pricing field.', isError: true);
     }
+  }
+
+  int _money(String input, String label) {
+    final value = input.trim();
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(value)) {
+      throw StateError('$label must be a non-negative RM amount with at most 2 decimal places.');
+    }
+    final parts = value.split('.');
+    return int.parse(parts[0]) * 100 +
+        (parts.length == 1 ? 0 : int.parse(parts[1].padRight(2, '0')));
   }
 }
 

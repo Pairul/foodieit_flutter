@@ -217,7 +217,8 @@ class DeliveryPricingConfig {
   int calculateFee(double roadDistanceKm) {
     final raw = baseFeeCents + (roadDistanceKm * perKmRateCents).round();
     final clamped = raw < minFeeCents ? minFeeCents : raw;
-    return _roundTo(clamped, roundingUnitCents);
+    final rounded = _roundTo(clamped, roundingUnitCents);
+    return rounded < minFeeCents ? minFeeCents : rounded;
   }
 
   /// Calculate rider payout for a given road distance and delivery fee.
@@ -253,7 +254,7 @@ class OrderFinancials {
   final int deliveryFeeCents;    // Customer delivery fee
   final int riderPayoutCents;    // Rider earnings
   final int foodSubtotalCents;   // Sum of food line items
-  final int commissionRatePercent; // e.g. 10
+  final double commissionRatePercent; // e.g. 10.5
   final int commissionCents;     // Platform commission
   final int restaurantNetCents;  // Restaurant net food earnings
   final int totalCents;          // Customer pays: subtotal + delivery fee
